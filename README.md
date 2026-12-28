@@ -19,3 +19,7 @@
 
 ## Security Contact
 - Encrypted Signal Desk: `LC_VPI.48` (https://signal.me/#eu/29GBxTYS1vAuBQZXWamrltA0dfnMCYJoh1U78tVP2uqjfZ1557ZK7aVJK28MO65R)
+
+## VPI Sovereign Ecosystem
+- **VeriTempus Notary Spec & CLI:** [LiamC-VPI/vpi-veritempus-spec](https://github.com/LiamC-VPI/vpi-veritempus-spec) — Zero-knowledge `SHA-256` & Bitcoin OpenTimestamps (`.ots`) proof verification.
+- **VPI Spy Workstation:** [LiamC-VPI/vpi-spy](https://github.com/LiamC-VPI/vpi-spy) — Watchful Eye. Zero Custody. One Operator.
