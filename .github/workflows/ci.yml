@@ -37,7 +37,7 @@ jobs:
           SPY_PORT=18250 ./zig-out/bin/vpi-spy &
           PID=$!
           sleep 1
-          curl -fsS http://127.0.0
-          curl -fsS http://127.0.0
-          curl -fsS http://127.0.0
+          curl -fsS http://127.0.0.1:18250/health
+          curl -fsS http://127.0.0.1:18250/sitemap.xml > /dev/null
+          curl -fsS http://127.0.0.1:18250/robots.txt > /dev/null
           kill $PID
