@@ -1,6 +1,6 @@
 ![VPI Spy Social Preview](web/social-preview.svg)
 
-# VPI Spy — Open-Source Cybersecurity Recon, TLS Audit & Zero-Upload Forensics
+# VPI Spy Open-Source Cybersecurity Recon, TLS Audit & Zero-Upload Forensics
 
 [![VPI Spy CI](https://github.com/LiamC-VPI/vpi-spy/actions/workflows/ci.yml/badge.svg)](https://github.com/LiamC-VPI/vpi-spy/actions/workflows/ci.yml) ![Zig 0.13.0](https://shields.io) ![Zero Custody](https://shields.io) ![License: MIT](https://shields.io)
 
