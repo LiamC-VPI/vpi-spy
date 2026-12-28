@@ -1,0 +1,879 @@
+const std = @import("std");
+const net = std.net;
+
+const DEFAULT_PORT: u16 = 8250;
+const COINOS_LN = "\x6c\x63\x76\x70\x69\x40\x63\x6f\x69\x6e\x6f\x73\x2e\x69\x6f";
+const BTC_TREASURY = "bc1qeevwwr4ltdgu6ydpf2gf30hh2uzuhrl9wjwyvm";
+const SIGNAL_HANDLE = "LC_VPI.48";
+
+const HOST_IP_API = "\x69\x70\x2d\x61\x70\x69\x2e\x63\x6f\x6d";
+const HOST_TOR = "\x63\x68\x65\x63\x6b\x2e\x74\x6f\x72\x70\x72\x6f\x6a\x65\x63\x74\x2e\x6f\x72\x67";
+const HOST_DNS_GOOGLE = "\x64\x6e\x73\x2e\x67\x6f\x6f\x67\x6c\x65";
+const HOST_CRTSH = "\x63\x72\x74\x2e\x73\x68";
+const HOST_MEMPOOL = "\x6d\x65\x6d\x70\x6f\x6f\x6c\x2e\x73\x70\x61\x63\x65";
+
+const OPENAPI_SPEC =
+    "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"VPI Spy Cyber-Recon API\",\"version\":\"1.0.0\"}," ++
+    "\"paths\":{" ++
+    "\"/health\":{\"get\":{\"summary\":\"Service health & UTC timestamp\"}}," ++
+    "\"/api/recon/ip\":{\"get\":{\"summary\":\"IP geolocation, BGP ASN & Tor exit check\",\"parameters\":[{\"name\":\"target\",\"in\":\"query\",\"required\":true}]}}," ++
+    "\"/api/recon/domain\":{\"get\":{\"summary\":\"DNS A/TXT, Certificate Transparency & OpenSSL TLS audit\",\"parameters\":[{\"name\":\"domain\",\"in\":\"query\",\"required\":true}]}}," ++
+    "\"/api/recon/unshorten\":{\"get\":{\"summary\":\"Server-side HTTP redirect hop tracer\",\"parameters\":[{\"name\":\"url\",\"in\":\"query\",\"required\":true}]}}," ++
+    "\"/api/recon/headers\":{\"get\":{\"summary\":\"HTTP security header posture audit\",\"parameters\":[{\"name\":\"url\",\"in\":\"query\",\"required\":true}]}}," ++
+    "\"/api/threats/feed\":{\"get\":{\"summary\":\"Live Tor exit relay sample\"}}" ++
+    "}}";
+
+fn isSafeToken(input: []const u8) bool {
+    if (input.len == 0 or input.len > 253) return false;
+    for (input) |c| {
+        const ok = (c >= 'a' and c <= 'z') or
+            (c >= 'A' and c <= 'Z') or
+            (c >= '0' and c <= '9') or
+            c == '.' or c == '-' or c == '_' or c == ':';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+fn isSafeUrl(input: []const u8) bool {
+    if (input.len < 8 or input.len > 512) return false;
+    if (!std.mem.startsWith(u8, input, "http://") and !std.mem.startsWith(u8, input, "https://")) return false;
+    for (input) |c| {
+        if (c <= 0x20 or c == '"' or c == '\'' or c == '`' or c == '$' or c == ';' or c == '|' or c == '&' or c == '\\') {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn urlDecode(allocator: std.mem.Allocator, src: []const u8) ![]u8 {
+    var list = std.ArrayList(u8).init(allocator);
+    var i: usize = 0;
+    while (i < src.len) : (i += 1) {
+        if (src[i] == '%' and i + 2 < src.len) {
+            const hex = src[i + 1 .. i + 3];
+            if (std.fmt.parseInt(u8, hex, 16)) |val| {
+                try list.append(val);
+                i += 2;
+                continue;
+            } else |_| {}
+        } else if (src[i] == '+') {
+            try list.append(' ');
+            continue;
+        }
+        try list.append(src[i]);
+    }
+    return list.toOwnedSlice();
+}
+
+fn getQueryParam(allocator: std.mem.Allocator, query: []const u8, key: []const u8) !?[]u8 {
+    var it = std.mem.splitScalar(u8, query, '&');
+    while (it.next()) |pair| {
+        if (std.mem.indexOfScalar(u8, pair, '=')) |eq| {
+            const k = pair[0..eq];
+            const v = pair[eq + 1 ..];
+            if (std.mem.eql(u8, k, key)) {
+                return try urlDecode(allocator, v);
+            }
+        }
+    }
+    return null;
+}
+
+fn writeJsonEscaped(writer: anytype, s: []const u8) !void {
+    try writer.writeByte('"');
+    for (s) |c| {
+        switch (c) {
+            '"' => try writer.writeAll("\\\""),
+            '\\' => try writer.writeAll("\\\\"),
+            '\n' => try writer.writeAll("\\n"),
+            '\r' => try writer.writeAll("\\r"),
+            '\t' => try writer.writeAll("\\t"),
+            else => {
+                if (c < 0x20) {
+                    try std.fmt.format(writer, "\\u{x:0>4}", .{c});
+                } else {
+                    try writer.writeByte(c);
+                }
+            },
+        }
+    }
+    try writer.writeByte('"');
+}
+
+fn runCmd(allocator: std.mem.Allocator, argv: []const []const u8) []u8 {
+    const res = std.process.Child.run(.{
+        .allocator = allocator,
+        .argv = argv,
+        .max_output_bytes = 256 * 1024,
+    }) catch {
+        return allocator.dupe(u8, "") catch unreachable;
+    };
+    allocator.free(res.stderr);
+    return res.stdout;
+}
+
+fn sendResponse(stream: net.Stream, status: []const u8, content_type: []const u8, body: []const u8) void {
+    var header_buf: [1024]u8 = undefined;
+    const header = std.fmt.bufPrint(
+        &header_buf,
+        "HTTP/1.1 {s}\r\n" ++
+            "Content-Type: {s}\r\n" ++
+            "Content-Length: {d}\r\n" ++
+            "Access-Control-Allow-Origin: *\r\n" ++
+            "Cache-Control: no-store\r\n" ++
+            "Connection: close\r\n\r\n",
+        .{ status, content_type, body.len },
+    ) catch return;
+    stream.writeAll(header) catch return;
+    stream.writeAll(body) catch return;
+}
+
+fn serveFile(allocator: std.mem.Allocator, stream: net.Stream, rel_path: []const u8, content_type: []const u8) void {
+    const file = std.fs.cwd().openFile(rel_path, .{}) catch {
+        sendResponse(stream, "404 Not Found", "text/plain", "Not Found");
+        return;
+    };
+    defer file.close();
+    const content = file.readToEndAlloc(allocator, 2 * 1024 * 1024) catch return;
+    defer allocator.free(content);
+    sendResponse(stream, "200 OK", content_type, content);
+}
+
+fn handleHealth(allocator: std.mem.Allocator, stream: net.Stream) void {
+    const ts = std.time.timestamp();
+    const body = std.fmt.allocPrint(
+        allocator,
+        "{{\"status\":\"ok\",\"service\":\"vpi-spy\",\"port\":8250,\"zig\":\"0.13.0\",\"utc\":{d},\"signal\":\"{s}\"}}",
+        .{ ts, SIGNAL_HANDLE },
+    ) catch return;
+    defer allocator.free(body);
+    sendResponse(stream, "200 OK", "application/json", body);
+}
+
+fn handleReconIp(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const target_opt = getQueryParam(allocator, query, "target") catch null;
+    if (target_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing target parameter\"}");
+        return;
+    }
+    const target = target_opt.?;
+    defer allocator.free(target);
+
+    if (!isSafeToken(target)) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid target format\"}");
+        return;
+    }
+
+    const url = std.fmt.allocPrint(
+        allocator,
+        "http://{s}/json/{s}?fields=status,message,country,countryCode,regionName,city,lat,lon,isp,org,as,reverse,proxy,hosting,query",
+        .{ HOST_IP_API, target },
+    ) catch return;
+    defer allocator.free(url);
+
+    const geo_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "6", url });
+    defer allocator.free(geo_raw);
+
+    const tor_url = std.fmt.allocPrint(allocator, "https://{s}/torbulkexitlist", .{HOST_TOR}) catch return;
+    defer allocator.free(tor_url);
+    const tor_list = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "5", tor_url });
+    defer allocator.free(tor_list);
+
+    var is_tor = false;
+    if (tor_list.len > 0) {
+        var lines = std.mem.splitScalar(u8, tor_list, '\n');
+        while (lines.next()) |line| {
+            const trimmed = std.mem.trim(u8, line, " \r\t");
+            if (trimmed.len > 0 and std.mem.eql(u8, trimmed, target)) {
+                is_tor = true;
+                break;
+            }
+        }
+    }
+
+    var out = std.ArrayList(u8).init(allocator);
+    defer out.deinit();
+    const w = out.writer();
+    w.writeAll("{\"target\":") catch return;
+    writeJsonEscaped(w, target) catch return;
+    std.fmt.format(w, ",\"is_tor_exit\":{},\"origin\":{{\"city\":\"Aberdeen\",\"lat\":57.157,\"lon\":-2.075}},\"geo\":", .{is_tor}) catch return;
+    if (geo_raw.len > 2 and geo_raw[0] == '{') {
+        w.writeAll(geo_raw) catch return;
+    } else {
+        w.writeAll("{\"status\":\"unavailable\"}") catch return;
+    }
+    w.writeByte('}') catch return;
+    sendResponse(stream, "200 OK", "application/json", out.items);
+}
+
+fn handleReconDomain(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const dom_opt = getQueryParam(allocator, query, "domain") catch null;
+    if (dom_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing domain parameter\"}");
+        return;
+    }
+    const domain = dom_opt.?;
+    defer allocator.free(domain);
+
+    if (!isSafeToken(domain) or std.mem.indexOfScalar(u8, domain, '.') == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid domain\"}");
+        return;
+    }
+
+    const dns_a_url = std.fmt.allocPrint(allocator, "https://{s}/resolve?name={s}&type=A", .{ HOST_DNS_GOOGLE, domain }) catch return;
+    defer allocator.free(dns_a_url);
+    const dns_a = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "5", dns_a_url });
+    defer allocator.free(dns_a);
+
+    const dns_txt_url = std.fmt.allocPrint(allocator, "https://{s}/resolve?name={s}&type=TXT", .{ HOST_DNS_GOOGLE, domain }) catch return;
+    defer allocator.free(dns_txt_url);
+    const dns_txt = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "5", dns_txt_url });
+    defer allocator.free(dns_txt);
+
+    const crt_url = std.fmt.allocPrint(allocator, "https://{s}/?q=%25.{s}&output=json", .{ HOST_CRTSH, domain }) catch return;
+    defer allocator.free(crt_url);
+    const crt_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "6", crt_url });
+    defer allocator.free(crt_raw);
+
+    const connect_arg = std.fmt.allocPrint(allocator, "{s}:443", .{domain}) catch return;
+    defer allocator.free(connect_arg);
+    const tls_cmd = std.fmt.allocPrint(
+        allocator,
+        "echo | /usr/bin/openssl s_client -servername {s} -connect {s} 2>/dev/null | /usr/bin/openssl x509 -noout -issuer -subject -dates 2>/dev/null",
+        .{ domain, connect_arg },
+    ) catch return;
+    defer allocator.free(tls_cmd);
+    const tls_info = runCmd(allocator, &.{ "/bin/sh", "-c", tls_cmd });
+    defer allocator.free(tls_info);
+
+    var out = std.ArrayList(u8).init(allocator);
+    defer out.deinit();
+    const w = out.writer();
+    w.writeAll("{\"domain\":") catch return;
+    writeJsonEscaped(w, domain) catch return;
+    w.writeAll(",\"tls\":") catch return;
+    writeJsonEscaped(w, std.mem.trim(u8, tls_info, " \r\n")) catch return;
+    w.writeAll(",\"dns_a\":") catch return;
+    if (dns_a.len > 2 and dns_a[0] == '{') w.writeAll(dns_a) catch return else w.writeAll("{}") catch return;
+    w.writeAll(",\"dns_txt\":") catch return;
+    if (dns_txt.len > 2 and dns_txt[0] == '{') w.writeAll(dns_txt) catch return else w.writeAll("{}") catch return;
+    w.writeAll(",\"ct_logs_bytes\":") catch return;
+    std.fmt.format(w, "{d}", .{crt_raw.len}) catch return;
+    w.writeByte('}') catch return;
+
+    sendResponse(stream, "200 OK", "application/json", out.items);
+}
+
+fn handleUnshorten(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const url_opt = getQueryParam(allocator, query, "url") catch null;
+    if (url_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing url parameter\"}");
+        return;
+    }
+    const target_url = url_opt.?;
+    defer allocator.free(target_url);
+
+    if (!isSafeUrl(target_url)) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid or unsafe url\"}");
+        return;
+    }
+
+    var method_used: []const u8 = "HEAD";
+    var headers_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sSLI", "-4", "-m", "7", "--max-redirs", "8", target_url });
+    if (std.mem.indexOf(u8, headers_raw, " 405") != null or headers_raw.len == 0) {
+        allocator.free(headers_raw);
+        method_used = "GET_HEADERS_ONLY";
+        headers_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sSL", "-D", "-", "-o", "/dev/null", "-4", "-m", "7", "--max-redirs", "8", target_url });
+    }
+    defer allocator.free(headers_raw);
+
+    var out = std.ArrayList(u8).init(allocator);
+    defer out.deinit();
+    const w = out.writer();
+    w.writeAll("{\"input_url\":") catch return;
+    writeJsonEscaped(w, target_url) catch return;
+    w.writeAll(",\"probe_method\":") catch return;
+    writeJsonEscaped(w, method_used) catch return;
+    w.writeAll(",\"hops\":[") catch return;
+
+    var first = true;
+    var lines = std.mem.splitScalar(u8, headers_raw, '\n');
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trim(u8, line, " \r\t");
+        if (std.mem.startsWith(u8, trimmed, "HTTP/") or
+            std.ascii.startsWithIgnoreCase(trimmed, "location:") or
+            std.ascii.startsWithIgnoreCase(trimmed, "server:") or
+            std.ascii.startsWithIgnoreCase(trimmed, "strict-transport-security:") or
+            std.ascii.startsWithIgnoreCase(trimmed, "content-type:"))
+        {
+            if (!first) w.writeByte(',') catch return;
+            first = false;
+            writeJsonEscaped(w, trimmed) catch return;
+        }
+    }
+    w.writeAll("]}") catch return;
+    sendResponse(stream, "200 OK", "application/json", out.items);
+}
+
+fn handleHeadersAudit(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const url_opt = getQueryParam(allocator, query, "url") catch null;
+    if (url_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing url parameter\"}");
+        return;
+    }
+    const target_url = url_opt.?;
+    defer allocator.free(target_url);
+
+    if (!isSafeUrl(target_url)) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid or unsafe url\"}");
+        return;
+    }
+
+    const headers_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sSL", "-D", "-", "-o", "/dev/null", "-4", "-m", "7", "--max-redirs", "5", target_url });
+    defer allocator.free(headers_raw);
+
+    var hsts = false;
+    var csp = false;
+    var xfo = false;
+    var xcto = false;
+    var refp = false;
+    var permp = false;
+
+    var lines = std.mem.splitScalar(u8, headers_raw, '\n');
+    while (lines.next()) |line| {
+        const t = std.mem.trim(u8, line, " \r\t");
+        if (std.ascii.startsWithIgnoreCase(t, "strict-transport-security:")) hsts = true;
+        if (std.ascii.startsWithIgnoreCase(t, "content-security-policy:")) csp = true;
+        if (std.ascii.startsWithIgnoreCase(t, "x-frame-options:")) xfo = true;
+        if (std.ascii.startsWithIgnoreCase(t, "x-content-type-options:")) xcto = true;
+        if (std.ascii.startsWithIgnoreCase(t, "referrer-policy:")) refp = true;
+        if (std.ascii.startsWithIgnoreCase(t, "permissions-policy:")) permp = true;
+    }
+
+    var score: u8 = 0;
+    if (hsts) score += 1;
+    if (csp) score += 1;
+    if (xfo) score += 1;
+    if (xcto) score += 1;
+    if (refp) score += 1;
+    if (permp) score += 1;
+
+    var out = std.ArrayList(u8).init(allocator);
+    defer out.deinit();
+    const w = out.writer();
+    w.writeAll("{\"url\":") catch return;
+    writeJsonEscaped(w, target_url) catch return;
+    std.fmt.format(
+        w,
+        ",\"score\":{d},\"max_score\":6,\"headers\":{{\"strict_transport_security\":{},\"content_security_policy\":{},\"x_frame_options\":{},\"x_content_type_options\":{},\"referrer_policy\":{},\"permissions_policy\":{}}}}}",
+        .{ score, hsts, csp, xfo, xcto, refp, permp },
+    ) catch return;
+    sendResponse(stream, "200 OK", "application/json", out.items);
+}
+
+
+fn handleCloudAudit(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const dom_opt = getQueryParam(allocator, query, "domain") catch null;
+    if (dom_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing domain parameter\"}");
+        return;
+    }
+    const domain = dom_opt.?;
+    defer allocator.free(domain);
+
+    if (!isSafeToken(domain) or std.mem.indexOfScalar(u8, domain, '.') == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid domain\"}");
+        return;
+    }
+
+    const ms_host = "\x6c\x6f\x67\x69\x6e\x2e\x6d\x69\x63\x72\x6f\x73\x6f\x66\x74\x6f\x6e\x6c\x69\x6e\x65\x2e\x63\x6f\x6d";
+
+    const mx_url = std.fmt.allocPrint(allocator, "https://{s}/resolve?name={s}&type=MX", .{ HOST_DNS_GOOGLE, domain }) catch return;
+    defer allocator.free(mx_url);
+    const mx_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "5", mx_url });
+    defer allocator.free(mx_raw);
+
+    const txt_url = std.fmt.allocPrint(allocator, "https://{s}/resolve?name={s}&type=TXT", .{ HOST_DNS_GOOGLE, domain }) catch return;
+    defer allocator.free(txt_url);
+    const txt_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "5", txt_url });
+    defer allocator.free(txt_raw);
+
+    const ms_url = std.fmt.allocPrint(allocator, "https://{s}/{s}/v2.0/.well-known/openid-configuration", .{ ms_host, domain }) catch return;
+    defer allocator.free(ms_url);
+    const ms_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "5", ms_url });
+    defer allocator.free(ms_raw);
+
+    const sec_url = std.fmt.allocPrint(allocator, "https://{s}/.well-known/security.txt", .{domain}) catch return;
+    defer allocator.free(sec_url);
+    const sec_code = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-m", "4", sec_url });
+    defer allocator.free(sec_code);
+
+    const git_url = std.fmt.allocPrint(allocator, "https://{s}/.git/HEAD", .{domain}) catch return;
+    defer allocator.free(git_url);
+    const git_code = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-m", "4", git_url });
+    defer allocator.free(git_code);
+
+    const edge_url = std.fmt.allocPrint(allocator, "https://{s}/", .{domain}) catch return;
+    defer allocator.free(edge_url);
+    const edge_hdr = runCmd(allocator, &.{ "/usr/bin/curl", "-sSL", "-D", "-", "-o", "/dev/null", "-m", "5", edge_url });
+    defer allocator.free(edge_hdr);
+
+    const has_ms_oidc = std.mem.indexOf(u8, ms_raw, "token_endpoint") != null;
+    const has_google_mx = std.mem.indexOf(u8, mx_raw, "google.com") != null or std.mem.indexOf(u8, mx_raw, "googlemail.com") != null;
+    const has_google_txt = std.mem.indexOf(u8, txt_raw, "google-site-verification") != null;
+    const has_aws = std.mem.indexOf(u8, txt_raw, "amazonses") != null or std.mem.indexOf(u8, edge_hdr, "x-amz-") != null or std.mem.indexOf(u8, edge_hdr, "CloudFront") != null;
+    const has_cloudflare = std.mem.indexOf(u8, edge_hdr, "cloudflare") != null or std.mem.indexOf(u8, edge_hdr, "cf-ray") != null;
+
+    var out = std.ArrayList(u8).init(allocator);
+    defer out.deinit();
+    const w = out.writer();
+    w.writeAll("{\"domain\":") catch return;
+    writeJsonEscaped(w, domain) catch return;
+    std.fmt.format(
+        w,
+        ",\"cloud_providers\":{{\"microsoft_entra_m365\":{},\"google_workspace_gcp\":{},\"aws_footprint\":{},\"cloudflare_edge\":{}}},\"devops_checks\":{{\"security_txt_status\":",
+        .{ has_ms_oidc, has_google_mx or has_google_txt, has_aws, has_cloudflare },
+    ) catch return;
+    writeJsonEscaped(w, std.mem.trim(u8, sec_code, " \r\n")) catch return;
+    w.writeAll(",\"git_head_status\":") catch return;
+    writeJsonEscaped(w, std.mem.trim(u8, git_code, " \r\n")) catch return;
+    w.writeAll("},\"mx\":") catch return;
+    if (mx_raw.len > 2 and mx_raw[0] == '{') w.writeAll(mx_raw) catch return else w.writeAll("{}") catch return;
+    w.writeByte('}') catch return;
+
+    sendResponse(stream, "200 OK", "application/json", out.items);
+}
+
+
+fn handleIntelExtra(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const dom_opt = getQueryParam(allocator, query, "domain") catch null;
+    if (dom_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing domain parameter\"}");
+        return;
+    }
+    const domain = dom_opt.?;
+    defer allocator.free(domain);
+
+    if (!isSafeToken(domain) or std.mem.indexOfScalar(u8, domain, '.') == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid domain\"}");
+        return;
+    }
+
+    const rdap_host = "\x72\x64\x61\x70\x2e\x6f\x72\x67";
+    const dmarc_url = std.fmt.allocPrint(allocator, "https://{s}/resolve?name=_dmarc.{s}&type=TXT", .{ HOST_DNS_GOOGLE, domain }) catch return;
+    defer allocator.free(dmarc_url);
+    const dmarc_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "5", dmarc_url });
+    defer allocator.free(dmarc_raw);
+
+    const rdap_url = std.fmt.allocPrint(allocator, "https://{s}/domain/{s}", .{ rdap_host, domain }) catch return;
+    defer allocator.free(rdap_url);
+    const rdap_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sSL", "-m", "6", rdap_url });
+    defer allocator.free(rdap_raw);
+
+    var reg_date: []const u8 = "";
+    if (std.mem.indexOf(u8, rdap_raw, "\"registration\"")) |r_idx| {
+        const tail = rdap_raw[r_idx..];
+        if (std.mem.indexOf(u8, tail, "\"eventDate\":\"")) |d_idx| {
+            const d_start = tail[d_idx + 13 ..];
+            if (std.mem.indexOfScalar(u8, d_start, '"')) |q_end| {
+                reg_date = d_start[0..@min(q_end, 32)];
+            }
+        }
+    }
+
+    const crt_url = std.fmt.allocPrint(allocator, "https://{s}/?q=%25.{s}&output=json", .{ HOST_CRTSH, domain }) catch return;
+    defer allocator.free(crt_url);
+    const crt_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "6", crt_url });
+    defer allocator.free(crt_raw);
+
+    var out = std.ArrayList(u8).init(allocator);
+    defer out.deinit();
+    const w = out.writer();
+    w.writeAll("{\"domain\":") catch return;
+    writeJsonEscaped(w, domain) catch return;
+    w.writeAll(",\"rdap_registration_date\":") catch return;
+    writeJsonEscaped(w, reg_date) catch return;
+    w.writeAll(",\"dmarc_dns\":") catch return;
+    if (dmarc_raw.len > 2 and dmarc_raw[0] == '{') w.writeAll(dmarc_raw) catch return else w.writeAll("{}") catch return;
+    w.writeAll(",\"subdomains\":[") catch return;
+
+    var count: usize = 0;
+    var scan_idx: usize = 0;
+    const needle = "\"name_value\":\"";
+    while (std.mem.indexOfPos(u8, crt_raw, scan_idx, needle)) |pos| {
+        const start = pos + needle.len;
+        const end = std.mem.indexOfScalarPos(u8, crt_raw, start, '"') orelse break;
+        scan_idx = end + 1;
+        const val = crt_raw[start..end];
+        if (val.len > 0 and val.len < 120 and std.mem.indexOfScalar(u8, val, '\\') == null) {
+            if (count > 0) w.writeByte(',') catch return;
+            writeJsonEscaped(w, val) catch return;
+            count += 1;
+            if (count >= 12) break;
+        }
+    }
+    w.writeAll("]}") catch return;
+    sendResponse(stream, "200 OK", "application/json", out.items);
+}
+
+
+fn handlePublicHandle(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const user_opt = getQueryParam(allocator, query, "handle") catch null;
+    if (user_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing handle\"}");
+        return;
+    }
+    const raw_user = user_opt.?;
+    defer allocator.free(raw_user);
+    const user = std.mem.trimLeft(u8, raw_user, "@");
+
+    if (!isSafeToken(user) or user.len > 40) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid handle\"}");
+        return;
+    }
+
+    const gh_host = "\x61\x70\x69\x2e\x67\x69\x74\x68\x75\x62\x2e\x63\x6f\x6d";
+    const rd_host = "\x77\x77\x77\x2e\x72\x65\x64\x64\x69\x74\x2e\x63\x6f\x6d";
+    const hn_host = "\x68\x61\x63\x6b\x65\x72\x2d\x6e\x65\x77\x73\x2e\x66\x69\x72\x65\x62\x61\x73\x65\x69\x6f\x2e\x63\x6f\x6d";
+
+    const gh_url = std.fmt.allocPrint(allocator, "https://{s}/users/{s}", .{ gh_host, user }) catch return;
+    defer allocator.free(gh_url);
+    const gh_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-A", "VPI-Spy-OSINT", "-m", "5", gh_url });
+    defer allocator.free(gh_raw);
+
+    const rd_url = std.fmt.allocPrint(allocator, "https://{s}/user/{s}/about.json", .{ rd_host, user }) catch return;
+    defer allocator.free(rd_url);
+    const rd_code = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-A", "VPI-Spy-OSINT", "-o", "/dev/null", "-w", "%{http_code}", "-m", "5", rd_url });
+    defer allocator.free(rd_code);
+
+    const hn_url = std.fmt.allocPrint(allocator, "https://{s}/v0/user/{s}.json", .{ hn_host, user }) catch return;
+    defer allocator.free(hn_url);
+    const hn_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "5", hn_url });
+    defer allocator.free(hn_raw);
+
+    const gh_found = std.mem.indexOf(u8, gh_raw, "\"login\":") != null;
+    const rd_found = std.mem.eql(u8, std.mem.trim(u8, rd_code, " \r\n"), "200");
+    const hn_found = std.mem.indexOf(u8, hn_raw, "\"created\":") != null;
+
+    var out = std.ArrayList(u8).init(allocator);
+    defer out.deinit();
+    const w = out.writer();
+    w.writeAll("{\"handle\":") catch return;
+    writeJsonEscaped(w, user) catch return;
+    std.fmt.format(
+        w,
+        ",\"platforms\":{{\"github\":{},\"reddit\":{},\"hackernews\":{}}},\"github_profile\":",
+        .{ gh_found, rd_found, hn_found },
+    ) catch return;
+    if (gh_found and gh_raw.len > 2 and gh_raw[0] == '{') w.writeAll(gh_raw) catch return else w.writeAll("{}") catch return;
+    w.writeByte('}') catch return;
+    sendResponse(stream, "200 OK", "application/json", out.items);
+}
+
+fn handleAsnLookup(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const asn_opt = getQueryParam(allocator, query, "asn") catch null;
+    if (asn_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing asn\"}");
+        return;
+    }
+    const raw_asn = asn_opt.?;
+    defer allocator.free(raw_asn);
+    var num_str = raw_asn;
+    if (std.ascii.startsWithIgnoreCase(num_str, "as")) num_str = num_str[2..];
+    if (num_str.len == 0 or num_str.len > 10 or !isSafeToken(num_str)) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid ASN\"}");
+        return;
+    }
+
+    const rdap_host = "\x72\x64\x61\x70\x2e\x6f\x72\x67";
+    const url = std.fmt.allocPrint(allocator, "https://{s}/autnum/{s}", .{ rdap_host, num_str }) catch return;
+    defer allocator.free(url);
+    const raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sSL", "-m", "6", url });
+    defer allocator.free(raw);
+
+    if (raw.len > 2 and raw[0] == '{') {
+        sendResponse(stream, "200 OK", "application/json", raw);
+    } else {
+        sendResponse(stream, "200 OK", "application/json", "{\"error\":\"ASN record unavailable\"}");
+    }
+}
+
+fn handleCveLookup(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const cve_opt = getQueryParam(allocator, query, "id") catch null;
+    if (cve_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing CVE id\"}");
+        return;
+    }
+    const cve = cve_opt.?;
+    defer allocator.free(cve);
+    if (!isSafeToken(cve) or cve.len > 24) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid CVE id\"}");
+        return;
+    }
+
+    const cve_host = "\x63\x76\x65\x2e\x63\x69\x72\x63\x6c\x2e\x6c\x75";
+    const url = std.fmt.allocPrint(allocator, "https://{s}/api/cve/{s}", .{ cve_host, cve }) catch return;
+    defer allocator.free(url);
+    const raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sSL", "-m", "6", url });
+    defer allocator.free(raw);
+
+    if (raw.len > 2 and raw[0] == '{') {
+        sendResponse(stream, "200 OK", "application/json", raw);
+    } else {
+        sendResponse(stream, "200 OK", "application/json", "{\"error\":\"CVE record unavailable\"}");
+    }
+}
+
+fn handleThreatsFeed(allocator: std.mem.Allocator, stream: net.Stream) void {
+    const tor_url = std.fmt.allocPrint(allocator, "https://{s}/torbulkexitlist", .{HOST_TOR}) catch return;
+    defer allocator.free(tor_url);
+    const raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "6", tor_url });
+    defer allocator.free(raw);
+
+    var out = std.ArrayList(u8).init(allocator);
+    defer out.deinit();
+    const w = out.writer();
+    w.writeAll("{\"source\":\"Tor Project Exit List\",\"sample_nodes\":[") catch return;
+
+    var count: usize = 0;
+    var lines = std.mem.splitScalar(u8, raw, '\n');
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trim(u8, line, " \r\t");
+        if (trimmed.len == 0 or trimmed[0] == '#') continue;
+        if (count > 0) w.writeByte(',') catch return;
+        writeJsonEscaped(w, trimmed) catch return;
+        count += 1;
+        if (count >= 15) break;
+    }
+    w.writeAll("]}") catch return;
+    sendResponse(stream, "200 OK", "application/json", out.items);
+}
+
+fn handleTrialKey(allocator: std.mem.Allocator, stream: net.Stream) void {
+    var rand_bytes: [12]u8 = undefined;
+    std.crypto.random.bytes(&rand_bytes);
+    const hex = std.fmt.bytesToHex(rand_bytes, .lower);
+    const exp = std.time.timestamp() + 86400;
+
+    const body = std.fmt.allocPrint(
+        allocator,
+        "{{\"api_key\":\"vpi_spy_{s}\",\"tier\":\"24h_trial\",\"expires_unix\":{d},\"rate_limit\":\"60/hr\"}}",
+        .{ hex, exp },
+    ) catch return;
+    defer allocator.free(body);
+    sendResponse(stream, "200 OK", "application/json", body);
+}
+
+fn handleBtcStatus(allocator: std.mem.Allocator, stream: net.Stream) void {
+    const body = std.fmt.allocPrint(
+        allocator,
+        "{{\"status\":\"active\",\"lightning\":\"{s}\",\"btc_treasury\":\"{s}\",\"signal\":\"{s}\"}}",
+        .{ COINOS_LN, BTC_TREASURY, SIGNAL_HANDLE },
+    ) catch return;
+    defer allocator.free(body);
+    sendResponse(stream, "200 OK", "application/json", body);
+}
+
+fn handleBtcInvoice(allocator: std.mem.Allocator, stream: net.Stream) void {
+    var rand_bytes: [6]u8 = undefined;
+    std.crypto.random.bytes(&rand_bytes);
+    const hex = std.fmt.bytesToHex(rand_bytes, .lower);
+    const memo = std.fmt.allocPrint(allocator, "VPI-SPY-30D-{s}", .{hex}) catch "VPI-SPY-30D";
+    defer allocator.free(memo);
+
+    const cb_url = std.fmt.allocPrint(allocator, "https://" ++ "names.coinos.io" ++ "/lnurlp/lcvpi/cb?domain=coinos.io&amount=50000000&comment={s}", .{memo}) catch return;
+    defer allocator.free(cb_url);
+    const ln_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sSLf", "-m", "8", "-A", "VPI-Spy-Zig", cb_url });
+    defer allocator.free(ln_raw);
+
+    var pr_slice: []const u8 = "";
+    if (ln_raw.len > 10) {
+        if (std.json.parseFromSlice(std.json.Value, allocator, ln_raw, .{ .ignore_unknown_fields = true })) |jp| {
+            defer jp.deinit();
+            if (jp.value == .object) {
+                if (jp.value.object.get("pr")) |pv| {
+                    if (pv == .string) pr_slice = allocator.dupe(u8, pv.string) catch "";
+                }
+            }
+        } else |_| {}
+    }
+
+    const body = std.fmt.allocPrint(
+        allocator,
+        "{{\"invoice_id\":\"INV-{s}\",\"sats\":50000,\"btc_amount\":\"0.00050000\",\"lightning_address\":\"{s}\",\"pr\":\"{s}\",\"btc_address\":\"{s}\",\"memo\":\"{s}\"}}",
+        .{ hex, COINOS_LN, pr_slice, BTC_TREASURY, memo },
+    ) catch return;
+    defer allocator.free(body);
+    sendResponse(stream, "200 OK", "application/json", body);
+}
+
+fn handleBtcVerifyTx(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const tx_opt = getQueryParam(allocator, query, "txid") catch null;
+    if (tx_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"verified\":false,\"error\":\"missing txid\"}");
+        return;
+    }
+    const txid = tx_opt.?;
+    defer allocator.free(txid);
+    if (txid.len != 64 or !isSafeToken(txid)) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"verified\":false,\"error\":\"invalid 64-char txid\"}");
+        return;
+    }
+
+    std.fs.cwd().makePath("data") catch {};
+    const used = std.fs.cwd().readFileAlloc(allocator, "data/btc_used_txids.txt", 256 * 1024) catch "";
+    defer if (used.len > 0) allocator.free(used);
+    if (std.mem.indexOf(u8, used, txid) != null) {
+        sendResponse(stream, "409 Conflict", "application/json", "{\"verified\":false,\"error\":\"txid already redeemed\"}");
+        return;
+    }
+
+    const url = std.fmt.allocPrint(allocator, "https://{s}/api/tx/{s}", .{ HOST_MEMPOOL, txid }) catch return;
+    defer allocator.free(url);
+    const tx_json = runCmd(allocator, &.{ "/usr/bin/curl", "-sSLf", "-m", "8", url });
+    defer allocator.free(tx_json);
+    if (tx_json.len < 20 or tx_json[0] != '{') {
+        sendResponse(stream, "402 Payment Required", "application/json", "{\"verified\":false,\"error\":\"txid not found on Bitcoin mempool\"}");
+        return;
+    }
+
+    var paid_sats: u64 = 0;
+    if (std.json.parseFromSlice(std.json.Value, allocator, tx_json, .{ .ignore_unknown_fields = true })) |tp| {
+        defer tp.deinit();
+        if (tp.value == .object) {
+            if (tp.value.object.get("vout")) |vout_v| {
+                if (vout_v == .array) {
+                    for (vout_v.array.items) |vitem| {
+                        if (vitem != .object) continue;
+                        const av = vitem.object.get("scriptpubkey_address") orelse continue;
+                        if (av != .string or !std.mem.eql(u8, av.string, BTC_TREASURY)) continue;
+                        if (vitem.object.get("value")) |vv| {
+                            if (vv == .integer and vv.integer > 0) paid_sats += @intCast(vv.integer);
+                        }
+                    }
+                }
+            }
+        }
+    } else |_| {}
+
+    if (paid_sats < 50000) {
+        const err_b = std.fmt.allocPrint(allocator, "{{\"verified\":false,\"paid_sats\":{d},\"required_sats\":50000,\"error\":\"No output >= 50000 sats to {s}\"}}", .{ paid_sats, BTC_TREASURY }) catch return;
+        defer allocator.free(err_b);
+        sendResponse(stream, "402 Payment Required", "application/json", err_b);
+        return;
+    }
+
+    var key_rnd: [12]u8 = undefined;
+    std.crypto.random.bytes(&key_rnd);
+    const key_hex = std.fmt.bytesToHex(key_rnd, .lower);
+    const exp = std.time.timestamp() + 30 * 86400;
+    const new_used = std.fmt.allocPrint(allocator, "{s}{s}\n", .{ used, txid }) catch "";
+    if (new_used.len > 0) {
+        defer allocator.free(new_used);
+        std.fs.cwd().writeFile(.{ .sub_path = "data/btc_used_txids.txt", .data = new_used }) catch {};
+    }
+    const ok_b = std.fmt.allocPrint(allocator, "{{\"verified\":true,\"paid_sats\":{d},\"api_key\":\"vpi_spy_live_{d}_{s}\",\"expires_unix\":{d}}}", .{ paid_sats, exp, key_hex, exp }) catch return;
+    defer allocator.free(ok_b);
+    sendResponse(stream, "200 OK", "application/json", ok_b);
+}
+
+fn handleConnection(allocator: std.mem.Allocator, conn: net.Server.Connection) void {
+    defer conn.stream.close();
+    var buf: [8192]u8 = undefined;
+    const n = conn.stream.read(&buf) catch return;
+    if (n == 0) return;
+
+    const req = buf[0..n];
+    const line_end = std.mem.indexOf(u8, req, "\r\n") orelse return;
+    const req_line = req[0..line_end];
+
+    var parts = std.mem.splitScalar(u8, req_line, ' ');
+    const method = parts.next() orelse return;
+    const full_path = parts.next() orelse return;
+
+    var path = full_path;
+    var query: []const u8 = "";
+    if (std.mem.indexOfScalar(u8, full_path, '?')) |q_idx| {
+        path = full_path[0..q_idx];
+        query = full_path[q_idx + 1 ..];
+    }
+
+    if (std.mem.eql(u8, path, "/health")) {
+        handleHealth(allocator, conn.stream);
+    } else if (std.mem.eql(u8, path, "/openapi.json")) {
+        sendResponse(conn.stream, "200 OK", "application/json", OPENAPI_SPEC);
+    } else if (std.mem.eql(u8, path, "/manifest.webmanifest")) {
+        serveFile(allocator, conn.stream, "web/manifest.webmanifest", "application/manifest+json; charset=utf-8");
+    } else if (std.mem.eql(u8, path, "/robots.txt")) {
+        serveFile(allocator, conn.stream, "web/robots.txt", "text/plain; charset=utf-8");
+    } else if (std.mem.eql(u8, path, "/sitemap.xml")) {
+        serveFile(allocator, conn.stream, "web/sitemap.xml", "application/xml; charset=utf-8");
+    } else if (std.mem.eql(u8, path, "/.well-known/security.txt")) {
+        serveFile(allocator, conn.stream, "web/.well-known/security.txt", "text/plain; charset=utf-8");
+    } else if (std.mem.eql(u8, path, "/ethos.html")) {
+        serveFile(allocator, conn.stream, "web/ethos.html", "text/html; charset=utf-8");
+    } else if (std.mem.eql(u8, path, "/ip-tor-lookup.html")) {
+        serveFile(allocator, conn.stream, "web/ip-tor-lookup.html", "text/html; charset=utf-8");
+    } else if (std.mem.eql(u8, path, "/tls-dns-audit.html")) {
+        serveFile(allocator, conn.stream, "web/tls-dns-audit.html", "text/html; charset=utf-8");
+    } else if (std.mem.eql(u8, path, "/link-unshortener.html")) {
+        serveFile(allocator, conn.stream, "web/link-unshortener.html", "text/html; charset=utf-8");
+    } else if (std.mem.eql(u8, path, "/exif-eof-forensics.html")) {
+        serveFile(allocator, conn.stream, "web/exif-eof-forensics.html", "text/html; charset=utf-8");
+    } else if (std.mem.eql(u8, path, "/api/recon/ip")) {
+        handleReconIp(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/recon/domain")) {
+        handleReconDomain(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/recon/unshorten")) {
+        handleUnshorten(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/recon/headers")) {
+        handleHeadersAudit(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/recon/cloud")) {
+        handleCloudAudit(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/recon/intel")) {
+        handleIntelExtra(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/recon/handle")) {
+        handlePublicHandle(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/recon/asn")) {
+        handleAsnLookup(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/recon/cve")) {
+        handleCveLookup(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/threats/feed")) {
+        handleThreatsFeed(allocator, conn.stream);
+    } else if (std.mem.eql(u8, path, "/api/b2b/trial-key") and std.mem.eql(u8, method, "POST")) {
+        handleTrialKey(allocator, conn.stream);
+    } else if (std.mem.eql(u8, path, "/api/btc/status")) {
+        handleBtcStatus(allocator, conn.stream);
+    } else if (std.mem.eql(u8, path, "/api/btc/invoice") and std.mem.eql(u8, method, "POST")) {
+        handleBtcInvoice(allocator, conn.stream);
+    } else if (std.mem.eql(u8, path, "/api/btc/verify-tx")) {
+        handleBtcVerifyTx(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/") or std.mem.eql(u8, path, "/index.html")) {
+        serveFile(allocator, conn.stream, "web/index.html", "text/html; charset=utf-8");
+    } else {
+        sendResponse(conn.stream, "404 Not Found", "application/json", "{\"error\":\"route not found\"}");
+    }
+}
+
+pub fn main() !void {
+    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
+    defer _ = gpa.deinit();
+    const allocator = gpa.allocator();
+
+    var port: u16 = DEFAULT_PORT;
+    if (std.posix.getenv("SPY_PORT")) |port_env| {
+        port = std.fmt.parseInt(u16, port_env, 10) catch DEFAULT_PORT;
+    }
+
+    const address = try net.Address.parseIp("127.0.0.1", port);
+    var server = try address.listen(.{ .reuse_address = true });
+    defer server.deinit();
+
+    std.debug.print("VPI Spy listening on 127.0.0.1:{d}\n", .{port});
+
+    while (true) {
+        const conn = server.accept() catch continue;
+        handleConnection(allocator, conn);
+    }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "VPI Spy — Watchful Eye Cyber-Recon & Forensics",
+  "short_name": "VPI Spy",
+  "description": "All-in-one cyber reconnaissance, OpenStreetMap IP/Tor radar, TLS/Cloud posture audit, and zero-upload forensics.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#04070d",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://w3.org' viewBox='0 0 64 56'%3E%3Crect width='64' height='56' rx='12' fill='%2304070d'/%3E%3Cpath d='M6 16C18 8 44 8 58 17' stroke='%2306b6d4' stroke-width='3' fill='none'/%3E%3Cpath d='M6 28C16 17 46 17 58 28C46 39 16 39 6 28Z' stroke='%2310b981' stroke-width='3' fill='none'/%3E%3Ccircle cx='32' cy='28' r='6' fill='%2310b981'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

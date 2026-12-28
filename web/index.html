@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<meta name="theme-color" content="#04070d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<title>VPI SPY // Watchful Eye. Zero Custody. One Operator.</title>
+<meta name="description" content="Unified all-in-one cyber reconnaissance, flat OpenStreetMap IP/Tor radar, TLS & cloud posture audit, and zero-upload forensics PWA.">
+<style>:root{--bg:#04070d;--panel:rgba(9,15,26,.94);--card:#070d18;--b:#16263d;--em:#10b981;--cy:#06b6d4;--am:#f59e0b;--cr:#ef4444;--tx:#e2e8f0;--mu:#94a3b8}*{box-sizing:border-box;margin:0;padding:0}body{background:radial-gradient(circle at 50% -15%,#0e2442 0%,var(--bg) 55%);color:var(--tx);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;min-height:100vh;display:flex;flex-direction:column}header{background:var(--panel);border-bottom:1px solid var(--b);padding:10px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;position:sticky;top:0;z-index:40;backdrop-filter:blur(10px)}.brand{display:flex;align-items:center;gap:10px}.horus{filter:drop-shadow(0 0 10px rgba(16,185,129,.5))}.pupil{transform-origin:32px 28px;animation:pps 1s infinite ease-in-out}@keyframes pps{0%,100%{transform:scale(1);fill:var(--em)}50%{transform:scale(1.32);fill:var(--cy)}}.hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pill{padding:5px 9px;border:1px solid var(--b);background:#03060c;border-radius:4px;font-size:11px;color:var(--cy)}.pill.live{color:var(--em);border-color:rgba(16,185,129,.4)}nav.seo-nav{background:#050a12;border-bottom:1px solid var(--b);padding:6px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:11px}nav.seo-nav a{color:var(--mu);text-decoration:none;padding:2px 6px;border-radius:3px}nav.seo-nav a:hover,nav.seo-nav a.cur{color:var(--em);background:rgba(16,185,129,.08)}.mode-bar{display:flex;gap:6px;padding:10px 16px 0;max-width:1380px;width:100%;margin:0 auto;overflow-x:auto}.mtab{flex:1;min-width:140px;background:var(--panel);border:1px solid var(--b);color:var(--mu);padding:10px 12px;border-radius:6px 6px 0 0;cursor:pointer;font:inherit;font-weight:700;text-align:center;transition:.15s}.mtab.active{border-color:var(--em);border-bottom-color:var(--card);color:var(--em);background:var(--card);box-shadow:0 -3px 14px rgba(16,185,129,.15)}main{flex:1;padding:0 16px 20px;max-width:1380px;width:100%;margin:0 auto}.deck{background:var(--card);border:1px solid var(--b);border-radius:0 0 8px 8px;padding:16px;display:none;flex-direction:column;gap:14px}.deck.active{display:flex}.omni{display:flex;gap:8px;flex-wrap:wrap;background:#03060c;padding:10px;border:1px solid var(--em);border-radius:6px;box-shadow:0 0 20px rgba(16,185,129,.12)}.omni input{flex:1;min-width:210px;background:transparent;border:none;color:var(--tx);font:inherit;font-size:14px;padding:6px}.omni input:focus{outline:none}.btn{background:rgba(16,185,129,.14);border:1px solid var(--em);color:var(--em);padding:8px 14px;border-radius:4px;cursor:pointer;font:inherit;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.15s;min-height:36px}.btn:hover:not(:disabled){background:var(--em);color:#04070d}.btn:disabled{opacity:.4;cursor:not-allowed}.btn-cy{border-color:var(--cy);color:var(--cy);background:rgba(6,182,212,.1)}.btn-cy:hover:not(:disabled){background:var(--cy);color:#04070d}.btn-am{border-color:var(--am);color:var(--am);background:rgba(245,158,11,.1)}.btn-am:hover:not(:disabled){background:var(--am);color:#04070d}.hero-split{display:grid;grid-template-columns:220px 1fr;gap:14px;align-items:stretch}@media(max-width:860px){.hero-split{grid-template-columns:1fr}}.score-box{background:#03060c;border:1px solid var(--b);border-radius:6px;padding:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px}.ring-wrap{position:relative;width:110px;height:110px;display:flex;align-items:center;justify-content:center}.ring-val{position:absolute;font-size:22px;font-weight:700;color:var(--em)}.osm-wrap{position:relative;min-height:230px;background:#060c14;border:1px solid var(--b);border-radius:6px;overflow:hidden;user-select:none;touch-action:none}#osmTiles{position:absolute;inset:0;filter:invert(92%) hue-rotate(180deg) brightness(92%) contrast(106%);cursor:grab}#osmTiles img{position:absolute;width:256px;height:256px;pointer-events:none}#osmOverlay{position:absolute;inset:0;pointer-events:none}.osm-ctrl{position:absolute;top:8px;right:8px;display:flex;flex-direction:column;gap:4px;z-index:5}.osm-ctrl button{background:rgba(9,15,26,.92);border:1px solid var(--b);color:var(--cy);width:32px;height:32px;border-radius:4px;cursor:pointer;font-weight:700}.osm-attr{position:absolute;bottom:3px;right:6px;font-size:10px;color:var(--mu);background:rgba(4,7,13,.85);padding:1px 5px;border-radius:2px}.arc-anim{stroke-dasharray:6 4;animation:dash 1.2s linear infinite}@keyframes dash{to{stroke-dashoffset:-20}}.badges{display:flex;gap:6px;flex-wrap:wrap}.tag{padding:4px 8px;border-radius:3px;font-size:11px;font-weight:700;border:1px solid var(--b);background:#03060c}.tag.ok{color:var(--em);border-color:var(--em);background:rgba(16,185,129,.1)}.tag.warn{color:var(--am);border-color:var(--am);background:rgba(245,158,11,.1)}.tag.crit{color:var(--cr);border-color:var(--cr);background:rgba(239,68,68,.15)}.coach{background:rgba(6,182,212,.07);border-left:3px solid var(--cy);border-radius:4px;padding:10px 12px;font-size:12px;line-height:1.5;color:#cbd5e1}.coach strong{color:var(--em);display:block;margin-bottom:2px;font-size:11px;letter-spacing:.05em;text-transform:uppercase}.coach.warn{border-left-color:var(--am);background:rgba(245,158,11,.08)}.coach.warn strong{color:var(--am)}.coach.crit{border-left-color:var(--cr);background:rgba(239,68,68,.1)}.coach.crit strong{color:var(--cr)}.vgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}.vbox{background:#03060c;border:1px solid var(--b);border-radius:5px;padding:11px;display:flex;flex-direction:column;gap:4px}.vbox h3{font-size:11px;color:var(--cy);text-transform:uppercase;letter-spacing:.05em}.vbox p{font-size:12px;line-height:1.45;color:var(--tx)}.subgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px}.panel-box{background:#03060c;border:1px solid var(--b);border-radius:6px;padding:14px;display:flex;flex-direction:column;gap:10px}input[type=text].std,input[type=password].std,textarea.std{width:100%;background:#04070d;border:1px solid var(--b);color:var(--tx);padding:8px 10px;border-radius:4px;font:inherit}.drop{border:1px dashed var(--cy);border-radius:5px;padding:16px;text-align:center;background:rgba(6,182,212,.04);cursor:pointer}pre{background:#02050a;border:1px solid var(--b);border-radius:4px;padding:10px;max-height:220px;overflow:auto;font-size:11.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word}details summary{cursor:pointer;color:var(--cy);font-weight:700;padding:4px 0}
+  #codeBg{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none;opacity:.42}
+  header,nav.seo-nav,.mode-bar,main{position:relative;z-index:2}
+  body.hollow{--panel:rgba(9,15,26,.42);--card:rgba(7,13,24,.38)}
+  body.hollow .vbox,body.hollow .panel-box,body.hollow .score-box,body.hollow .omni,body.hollow pre{background:rgba(3,6,12,.36)!important;backdrop-filter:blur(4px)}
+  body.ghost{--panel:rgba(9,15,26,.16);--card:rgba(7,13,24,.14)}
+  body.ghost .vbox,body.ghost .panel-box,body.ghost .score-box,body.ghost .omni,body.ghost pre{background:rgba(3,6,12,.14)!important;backdrop-filter:blur(2px)}
+  body.redlight{
+    --bg:#050101;--panel:rgba(18,3,3,.92);--card:rgba(14,2,2,.90);--b:#450a0a;
+    --em:#ef4444;--cy:#f87171;--am:#fca5a5;--cr:#ff2a2a;--tx:#fecaca;--mu:#b91c1c;
+    background:radial-gradient(circle at 50% -15%,#220404 0%,#050101 60%)!important;
+  }
+  body.redlight.hollow{--panel:rgba(18,3,3,.40);--card:rgba(14,2,2,.36)}
+  body.redlight.ghost{--panel:rgba(18,3,3,.15);--card:rgba(14,2,2,.12)}
+  body.redlight #osmTiles{filter:invert(94%) sepia(100%) saturate(600%) hue-rotate(325deg) brightness(78%) contrast(115%)!important}
+
+.presets{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.preset{background:rgba(6,182,212,.08);border:1px solid var(--b);color:var(--cy);padding:4px 9px;border-radius:12px;font-size:11px;cursor:pointer;font:inherit;transition:.15s}.preset:hover{border-color:var(--em);color:var(--em);background:rgba(16,185,129,.12)}
+</style>
+</head>
+<body>
+<canvas id="codeBg"></canvas>
+
+<header><div class="brand"><svg class="horus" width="40" height="35" viewBox="0 0 64 56" fill="none"><path d="M6 16C18 8 44 8 58 17" stroke="#06b6d4" stroke-width="2.5" stroke-linecap="round"/><path d="M6 28C16 17 46 17 58 28C46 39 16 39 6 28Z" stroke="#10b981" stroke-width="2.5" fill="rgba(16,185,129,.08)"/><circle cx="32" cy="28" r="7.5" stroke="#06b6d4" stroke-width="2"/><circle class="pupil" cx="32" cy="28" r="3.6" fill="#10b981"/><path d="M32 35.5V46L22 52M39 34C42 42 48 45 53 42" stroke="#10b981" stroke-width="2.2" stroke-linecap="round"/></svg><div><div style="font-size:13.5px;font-weight:700;color:var(--em);letter-spacing:.08em">VPI SPY // WATCHFUL EYE. ZERO CUSTODY. ONE OPERATOR.</div><div style="font-size:10.5px;color:var(--mu)">127.0.0.1:8250 &bull; PURE ZIG 0.13.0 &bull; UNIFIED PWA COMMAND DECK</div></div></div><div class="hud"><button id="bHollow" class="btn" style="padding:5px 9px;min-height:28px;font-size:11px">Glass: Solid</button><button id="bRed" class="btn btn-am" style="padding:5px 9px;min-height:28px;font-size:11px">Red-Light: Off</button>
+<span id="utcClock" class="pill">UTC: SYNC</span><a class="btn btn-cy" style="padding:5px 10px;min-height:28px;font-size:11.5px" href="https://signal.me/#eu/29GBxTYS1vAuBQZXWamrltA0dfnMCYJoh1U78tVP2uqjfZ1557ZK7aVJK28MO65R" target="_blank" rel="noopener">Signal: LC_VPI.48</a></div></header>
+<nav class="seo-nav" aria-label="Security Tools"><div><a class="cur" href="/">Command Deck</a><a href="/ethos.html">Ethos &amp; Story</a><a href="/ip-tor-lookup.html">IP &amp; Tor</a><a href="/tls-dns-audit.html">DNS &amp; TLS</a><a href="/link-unshortener.html">Link Tracer</a><a href="/exif-eof-forensics.html">EXIF &amp; EOF</a></div><div><a href="/openapi.json">openapi.json</a><a href="/sitemap.xml">sitemap.xml</a></div></nav>
+<div class="mode-bar" role="tablist"><button class="mtab active" data-tab="sweep">01 // All-In-One Target Sweep</button><button class="mtab" data-tab="local">02 // Zero-Upload Local Forensics</button><button class="mtab" data-tab="ops">03 // Tor Telemetry &amp; Dev API</button></div>
+<main>
+<section id="tab-sweep" class="deck active"><div class="omni"><input type="text" id="mstIn" value="vpihive.com" placeholder="Enter Domain, URL, IP, @Handle, AS13335, CVE-2024-3094, Email, Hash, or BTC TXID"><button class="btn" id="bMst">Scan All Vectors</button><button class="btn btn-cy" id="bMstDl" disabled>Export Dossier</button></div>
+<div class="presets" aria-label="Quick Use Cases"><span style="font-size:11px;color:var(--mu)">TRY USE CASE:</span><button type="button" class="preset" data-demo="vpihive.com">Website &amp; Cloud Audit</button><button type="button" class="preset" data-demo="1.1.1.1">IP &amp; Tor Check</button><button type="button" class="preset" data-demo="@torvalds">Public @Handle OSINT</button><button type="button" class="preset" data-demo="AS13335">BGP ASN Owner</button><button type="button" class="preset" data-demo="CVE-2024-3094">CVE Vulnerability</button><button type="button" class="preset" data-demo="security@microsoft.com">Email Domain Posture</button></div>
+<div class="badges" id="mstBadges"><span class="tag ok">8 LIVE VECTORS + SMART AUTO-DETECT ARMED</span><span class="tag">IP/ASN &bull; TOR &bull; DNS/TLS &bull; REDIRECTS &bull; HEADERS &bull; CLOUD/DEVOPS</span></div><div class="hero-split"><div class="score-box"><div style="font-size:11px;color:var(--mu);letter-spacing:.08em">POSTURE INDEX</div><div class="ring-wrap"><svg width="110" height="110" viewBox="0 0 110 110"><circle cx="55" cy="55" r="46" fill="none" stroke="#16263d" stroke-width="8"/><circle id="scoreArc" cx="55" cy="55" r="46" fill="none" stroke="#10b981" stroke-width="8" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="289" transform="rotate(-90 55 55)"/></svg><div id="scoreNum" class="ring-val">--</div></div><div id="scoreLbl" style="font-size:11px;color:var(--cy)">AWAITING SWEEP</div></div><div class="osm-wrap" id="osmBox"><div id="osmTiles"></div><svg id="osmOverlay" width="100%" height="100%"><line id="tLine" class="arc-anim" x1="0" y1="0" x2="0" y2="0" stroke="#06b6d4" stroke-width="2.2" opacity="0"/><circle id="oDot" cx="0" cy="0" r="5" fill="#10b981" stroke="#04070d" stroke-width="1.5"/><text id="oLbl" x="0" y="0" fill="#10b981" font-size="10" font-weight="bold">ABERDEEN</text><circle id="tDot" cx="0" cy="0" r="5.5" fill="#f59e0b" stroke="#04070d" stroke-width="1.5" opacity="0"/><text id="tLbl" x="0" y="0" fill="#f59e0b" font-size="10" font-weight="bold"></text></svg><div class="osm-ctrl"><button id="zIn">+</button><button id="zOut">&minus;</button><button id="zReset">&#8962;</button></div><div class="osm-attr">&copy; OpenStreetMap contributors</div></div></div><div id="mstLearn" class="coach"><strong>Unified Intelligence Synthesis</strong>Enter any target above and tap "Scan All Vectors" to correlate IP routing, Tor exit status, TLS certificate validity, SPF/DMARC posture, redirect chains, 6-point HTTP security headers, and AWS/Google/Microsoft/DevOps exposure in one sweep.</div><div class="vgrid" id="mstGrid"></div><details><summary>Inspect Raw Multi-Vector JSON Telemetry</summary><pre id="mstOut" style="margin-top:8px">Awaiting scan...</pre></details></section>
+<section id="tab-local" class="deck"><div class="subgrid"><div class="panel-box"><h2 style="font-size:12.5px;color:var(--cy)">A // ZERO-UPLOAD EXIF/GPS &amp; EOF FILE SCRUBBER</h2><label class="drop" for="fIn"><strong style="color:var(--cy)">Tap to Select Image or File</strong><br><span style="font-size:11px;color:var(--mu)">100% Browser Memory &bull; Zero Bytes Uploaded</span><input type="file" id="fIn" style="display:none"></label><div class="hud"><button class="btn" id="bScrub" disabled>Download Clean Image</button><button class="btn btn-cy" id="bCopy" disabled>Copy SHA-256</button></div><div id="forLearn" class="coach"><strong>Local Forensics Coach</strong>Inspects JPEG/PNG binary headers for EXIF/GPS leaks and trailing payload bytes past EOF (FF D9 / IEND).</div><pre id="fOut">Select any file to analyze locally.</pre></div><div class="panel-box"><h2 style="font-size:12.5px;color:var(--cy)">B // RAW EMAIL (.EML) PHISHING HEADER ANALYZER</h2><textarea id="emlIn" class="std" rows="4" placeholder="Paste raw email headers (From:, Return-Path:, Authentication-Results:, Received:)"></textarea><button class="btn" id="bEml">Analyze Email Headers Locally</button><div id="emlLearn" class="coach"><strong>Email Auth Coach</strong>Traces mail relay hops and flags From vs. Return-Path spoofing mismatches locally.</div><pre id="emlOut">0 bytes leave your browser.</pre></div><div class="panel-box"><h2 style="font-size:12.5px;color:var(--cy)">C // K-ANONYMITY PASSWORD BREACH CHECK</h2><input type="password" id="pwdIn" class="std" placeholder="Enter password/secret to test locally"><button class="btn btn-am" id="bPwd">Check SHA-1 Prefix</button><div id="pwdLearn" class="coach"><strong>k-Anonymity Coach</strong>Hashes locally via SHA-1 and sends ONLY the first 5 hex characters to PwnedPasswords.</div><pre id="pwdOut">Your secret never leaves your device.</pre></div></div></section>
+<section id="tab-ops" class="deck"><div class="subgrid"><div class="panel-box"><h2 style="font-size:12.5px;color:var(--cy)">LIVE TOR EXIT RELAY TELEMETRY</h2><button class="btn btn-cy" id="bFeed">Pull Live Tor Exit Relays</button><pre id="feedOut">Sample active exit relay IPs from check.torproject.org.</pre></div><div class="panel-box"><h2 style="font-size:12.5px;color:var(--cy)">DEVELOPER API &amp; NON-CUSTODIAL RAILS</h2><div class="hud"><button class="btn" id="bTrial">Mint 24h Trial Key</button><button class="btn btn-am" id="bInv">30d Invoice</button><a class="btn btn-cy" href="/openapi.json" target="_blank">OpenAPI 3.1</a></div><pre id="apiOut">Lightning: lcvpi@coinos.io | BTC: bc1qeevwwr4ltdgu6ydpf2gf30hh2uzuhrl9wjwyvm</pre></div></div></section>
+</main>
+<script>
+(function(){
+  "use strict";
+  var shaHex="", cleanUrl="", cleanName="clean.jpg", lastDossierText="";
+  var ORIGIN={lat:57.157,lon:-2.075}, targetPin=null, mapState={lat:35.0,lon:0.0,zoom:2};
+  var OSM_HOST="\x74\x69\x6c\x65\x2e\x6f\x70\x65\x6e\x73\x74\x72\x65\x65\x74\x6d\x61\x70\x2e\x6f\x72\x67";
+  var HIBP_HOST="\x61\x70\x69\x2e\x70\x77\x6e\x65\x64\x70\x61\x73\x73\x77\x6f\x72\x64\x73\x2e\x63\x6f\x6d";
+
+  setInterval(function(){
+    document.getElementById("utcClock").textContent="UTC: "+new Date().toISOString().replace("T"," ").slice(0,19)+"Z";
+  },1000);
+
+  document.querySelectorAll(".mtab").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      var t=btn.getAttribute("data-tab");
+      document.querySelectorAll(".mtab").forEach(b=>b.classList.toggle("active",b===btn));
+      document.querySelectorAll(".deck").forEach(d=>d.classList.toggle("active",d.id==="tab-"+t));
+      if(t==="sweep")renderOsm();
+    });
+  });
+
+  function setCoach(id,lvl,title,msg){
+    var el=document.getElementById(id); if(!el)return;
+    el.className="coach"+(lvl?" "+lvl:"");
+    el.innerHTML="<strong>"+title+"</strong>"+msg;
+  }
+
+  function setScore(pct,label,color){
+    var arc=document.getElementById("scoreArc");
+    var num=document.getElementById("scoreNum");
+    var lbl=document.getElementById("scoreLbl");
+    var offset=289-(289*Math.max(0,Math.min(100,pct))/100);
+    arc.setAttribute("stroke-dashoffset",offset.toFixed(1));
+    arc.setAttribute("stroke",color);
+    num.textContent=pct+"%";
+    num.style.color=color;
+    lbl.textContent=label;
+    lbl.style.color=color;
+  }
+
+  function latLonToWorldPx(lat,lon,z){
+    var scale=256*Math.pow(2,z), x=(lon+180)/360*scale;
+    var sinLat=Math.max(-0.9999,Math.min(0.9999,Math.sin(lat*Math.PI/180)));
+    var y=(0.5-Math.log((1+sinLat)/(1-sinLat))/(4*Math.PI))*scale;
+    return {x:x,y:y};
+  }
+  function worldPxToLatLon(x,y,z){
+    var scale=256*Math.pow(2,z), lon=x/scale*360-180, n=Math.PI-2*Math.PI*y/scale;
+    var lat=180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n)));
+    return {lat:Math.max(-85,Math.min(85,lat)),lon:((lon+540)%360)-180};
+  }
+
+  function renderOsm(){
+    var box=document.getElementById("osmBox"), layer=document.getElementById("osmTiles");
+    var w=box.clientWidth||600, h=box.clientHeight||230, z=mapState.zoom, maxTile=Math.pow(2,z);
+    var cPx=latLonToWorldPx(mapState.lat,mapState.lon,z), tlX=cPx.x-w/2, tlY=cPx.y-h/2;
+    var sC=Math.floor(tlX/256), eC=Math.floor((tlX+w)/256), sR=Math.floor(tlY/256), eR=Math.floor((tlY+h)/256);
+    var frag=document.createDocumentFragment();
+    for(var c=sC;c<=eC;c++){
+      for(var r=sR;r<=eR;r++){
+        if(r<0||r>=maxTile)continue;
+        var wrapC=((c%maxTile)+maxTile)%maxTile, img=document.createElement("img");
+        img.src="https://"+OSM_HOST+"/"+z+"/"+wrapC+"/"+r+".png";
+        img.style.left=Math.round(c*256-tlX)+"px"; img.style.top=Math.round(r*256-tlY)+"px";
+        frag.appendChild(img);
+      }
+    }
+    layer.innerHTML=""; layer.appendChild(frag);
+    var oPx=latLonToWorldPx(ORIGIN.lat,ORIGIN.lon,z), ox=oPx.x-tlX, oy=oPx.y-tlY;
+    document.getElementById("oDot").setAttribute("cx",ox.toFixed(1));
+    document.getElementById("oDot").setAttribute("cy",oy.toFixed(1));
+    document.getElementById("oLbl").setAttribute("x",(ox+8).toFixed(1));
+    document.getElementById("oLbl").setAttribute("y",(oy-4).toFixed(1));
+    var tLine=document.getElementById("tLine"), tDot=document.getElementById("tDot"), tLbl=document.getElementById("tLbl");
+    if(targetPin){
+      var tPx=latLonToWorldPx(targetPin.lat,targetPin.lon,z), tx=tPx.x-tlX, ty=tPx.y-tlY;
+      tLine.setAttribute("x1",ox.toFixed(1)); tLine.setAttribute("y1",oy.toFixed(1));
+      tLine.setAttribute("x2",tx.toFixed(1)); tLine.setAttribute("y2",ty.toFixed(1)); tLine.setAttribute("opacity","1");
+      tDot.setAttribute("cx",tx.toFixed(1)); tDot.setAttribute("cy",ty.toFixed(1)); tDot.setAttribute("opacity","1");
+      tLbl.setAttribute("x",(tx+8).toFixed(1)); tLbl.setAttribute("y",(ty-4).toFixed(1)); tLbl.textContent=targetPin.label;
+    } else {
+      tLine.setAttribute("opacity","0"); tDot.setAttribute("opacity","0"); tLbl.textContent="";
+    }
+  }
+
+  var dragging=false, dragStart={x:0,y:0}, osmTiles=document.getElementById("osmTiles");
+  osmTiles.addEventListener("pointerdown",function(e){dragging=true;dragStart={x:e.clientX,y:e.clientY};});
+  window.addEventListener("pointerup",function(){dragging=false;});
+  window.addEventListener("pointermove",function(e){
+    if(!dragging)return;
+    var dx=e.clientX-dragStart.x, dy=e.clientY-dragStart.y; dragStart={x:e.clientX,y:e.clientY};
+    var cPx=latLonToWorldPx(mapState.lat,mapState.lon,mapState.zoom);
+    var next=worldPxToLatLon(cPx.x-dx,cPx.y-dy,mapState.zoom);
+    mapState.lat=next.lat; mapState.lon=next.lon; renderOsm();
+  });
+  osmTiles.addEventListener("wheel",function(e){
+    e.preventDefault(); mapState.zoom=Math.max(1,Math.min(12,mapState.zoom+(e.deltaY<0?1:-1))); renderOsm();
+  },{passive:false});
+  document.getElementById("zIn").onclick=function(){mapState.zoom=Math.min(12,mapState.zoom+1);renderOsm();};
+  document.getElementById("zOut").onclick=function(){mapState.zoom=Math.max(1,mapState.zoom-1);renderOsm();};
+  document.getElementById("zReset").onclick=function(){mapState={lat:35.0,lon:0.0,zoom:2};renderOsm();};
+  window.addEventListener("resize",renderOsm);
+  renderOsm();
+
+  document.getElementById("bMst").addEventListener("click",function(){
+    var raw=document.getElementById("mstIn").value.trim(); if(!raw)return;
+    var out=document.getElementById("mstOut"), grid=document.getElementById("mstGrid"), bg=document.getElementById("mstBadges");
+    grid.innerHTML=""; document.getElementById("bMstDl").disabled=true;
+
+    var is64Hex=/^[a-fA-F0-9]{64}$/.test(raw);
+    var is40Hex=/^[a-fA-F0-9]{40}$/.test(raw);
+    var isEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
+
+
+    var isHandle=/^@[a-zA-Z0-9._-]{1,39}$/.test(raw);
+    var isAsn=/^AS\d{1,10}$/i.test(raw);
+    var isCve=/^CVE-\d{4}-\d{4,}$/i.test(raw);
+
+    // Public @Handle OSINT (GitHub, Reddit, HackerNews)
+    if(isHandle){
+      out.textContent="Querying public developer & social presence for "+raw+"...";
+      fetch("/api/recon/handle?handle="+encodeURIComponent(raw)).then(r=>r.json()).then(h=>{
+        var p=h.platforms||{}, gh=h.github_profile||{};
+        var found=[];
+        if(p.github)found.push("GitHub");
+        if(p.reddit)found.push("Reddit");
+        if(p.hackernews)found.push("HackerNews");
+        setScore(found.length?100:40, found.length?(found.length+" PUBLIC PROFILES"):"NO PUBLIC MATCH", found.length?"#10b981":"#f59e0b");
+        bg.innerHTML='<span class="tag ok">HANDLE: '+raw+'</span> '+
+          (p.github?'<span class="tag ok">GITHUB FOUND</span>':'<span class="tag">GITHUB N/A</span>')+' '+
+          (p.reddit?'<span class="tag ok">REDDIT FOUND</span>':'<span class="tag">REDDIT N/A</span>')+' '+
+          (p.hackernews?'<span class="tag ok">HACKERNEWS FOUND</span>':'<span class="tag">HN N/A</span>');
+        var boxes=[
+          {t:"1. Public Handle Presence",b:found.length?("Active public profile(s) found on: "+found.join(", ")+". Note: matching usernames across platforms indicate handle availability/use, not verified identity linkage."):"No public GitHub, Reddit, or HackerNews account found for "+raw+"."},
+          {t:"2. GitHub Developer Metadata",b:p.github?("Name: "+(gh.name||h.handle)+" | Public Repos: "+(gh.public_repos||0)+" | Followers: "+(gh.followers||0)+" | Created: "+(gh.created_at||"").slice(0,10)):"No public GitHub developer profile returned."}
+        ];
+        grid.innerHTML=boxes.map(x=>'<div class="vbox"><h3>'+x.t+'</h3><p>'+x.b+'</p></div>').join("");
+        setCoach("mstLearn","","Public Handle OSINT Synthesis",boxes.map(x=>x.b).join(" "));
+        lastDossierText=JSON.stringify({generated_utc:new Date().toISOString(),input_type:"public_handle",data:h},null,2);
+        out.textContent=lastDossierText; document.getElementById("bMstDl").disabled=false;
+      });
+      return;
+    }
+
+    // BGP Autonomous System Number (AS13335)
+    if(isAsn){
+      out.textContent="Querying RDAP BGP registry for "+raw.toUpperCase()+"...";
+      fetch("/api/recon/asn?asn="+encodeURIComponent(raw)).then(r=>r.json()).then(a=>{
+        var name=a.name||a.handle||raw.toUpperCase();
+        var country=a.country||"Global";
+        setScore(100,"BGP ASN VERIFIED","#06b6d4");
+        bg.innerHTML='<span class="tag ok">ASN: '+raw.toUpperCase()+'</span> <span class="tag ok">OPERATOR: '+name+'</span> <span class="tag">REGION: '+country+'</span>';
+        var boxes=[
+          {t:"1. Network Operator",b:raw.toUpperCase()+" is registered to "+name+" ("+country+")."},
+          {t:"2. Routing Block Range",b:"Start IP: "+(a.startAddress||"N/A")+" | End IP: "+(a.endAddress||"N/A")+" | Type: "+(a.type||"Autonomous System")}
+        ];
+        grid.innerHTML=boxes.map(x=>'<div class="vbox"><h3>'+x.t+'</h3><p>'+x.b+'</p></div>').join("");
+        setCoach("mstLearn","","BGP Autonomous System Synthesis",boxes.map(x=>x.b).join(" "));
+        lastDossierText=JSON.stringify({generated_utc:new Date().toISOString(),input_type:"bgp_asn",data:a},null,2);
+        out.textContent=lastDossierText; document.getElementById("bMstDl").disabled=false;
+      });
+      return;
+    }
+
+    // CVE Vulnerability Advisory (CVE-YYYY-NNNN)
+    if(isCve){
+      out.textContent="Fetching public vulnerability advisory for "+raw.toUpperCase()+"...";
+      fetch("/api/recon/cve?id="+encodeURIComponent(raw.toUpperCase())).then(r=>r.json()).then(c=>{
+        var cvss=c.cvss||"N/A";
+        var summary=c.summary||c.error||"No summary returned.";
+        var numCvss=parseFloat(cvss)||0;
+        setScore(numCvss>=7?20:(numCvss>0?55:80), numCvss>=7?"HIGH / CRITICAL CVE":"CVE ADVISORY", numCvss>=7?"#ef4444":"#f59e0b");
+        bg.innerHTML='<span class="tag crit">'+raw.toUpperCase()+'</span> <span class="tag warn">CVSS SCORE: '+cvss+'</span>';
+        var boxes=[
+          {t:"1. Vulnerability Severity",b:raw.toUpperCase()+" carries a CVSS score of "+cvss+" (Published: "+(c.Published||"N/A").slice(0,10)+")."},
+          {t:"2. Technical Advisory",b:summary.slice(0,260)+(summary.length>260?"...":"")}
+        ];
+        grid.innerHTML=boxes.map(x=>'<div class="vbox"><h3>'+x.t+'</h3><p>'+x.b+'</p></div>').join("");
+        setCoach("mstLearn",numCvss>=7?"crit":"warn","CVE Vulnerability Intelligence",summary.slice(0,320));
+        lastDossierText=JSON.stringify({generated_utc:new Date().toISOString(),input_type:"cve",data:c},null,2);
+        out.textContent=lastDossierText; document.getElementById("bMstDl").disabled=false;
+      });
+      return;
+    }
+
+    // Mode A: 64-char Hex (Bitcoin TXID vs SHA-256 Hash check)
+    if(is64Hex){
+      out.textContent="Detected 64-char hexadecimal fingerprint. Querying mempool.space BTC ledger...";
+      setScore(100,"HEX FINGERPRINT","#06b6d4");
+      fetch("/api/btc/verify-tx?txid="+encodeURIComponent(raw)).then(r=>r.json()).then(tx=>{
+        var conf=(tx.mempool&&tx.mempool.confirmed);
+        bg.innerHTML='<span class="tag ok">INPUT: 64-CHAR HEX</span> '+(conf?'<span class="tag ok">BTC TX CONFIRMED</span>':'<span class="tag warn">NOT A CONFIRMED BTC TX / SHA-256 HASH</span>');
+        var boxes=[
+          {t:"1. Input Classification",b:"Detected 64-character (256-bit) hexadecimal string. Checked against Bitcoin mempool.space transaction index."},
+          {t:"2. Bitcoin Ledger Status",b:conf?("Confirmed on-chain at block height "+(tx.mempool.block_height||"verified")+"."):"No confirmed Bitcoin transaction found for this 64-char hex—it may be an unconfirmed TXID or a file SHA-256 digest."}
+        ];
+        grid.innerHTML=boxes.map(x=>'<div class="vbox"><h3>'+x.t+'</h3><p>'+x.b+'</p></div>').join("");
+        setCoach("mstLearn","","256-Bit Hex Auto-Detection",boxes.map(x=>x.b).join(" "));
+        lastDossierText=JSON.stringify({generated_utc:new Date().toISOString(),input_type:"hex_256",target:raw,btc_check:tx},null,2);
+        out.textContent=lastDossierText; document.getElementById("bMstDl").disabled=false;
+      });
+      return;
+    }
+
+    // Mode B: 40-char SHA-1 Hash (k-Anonymity Breach Exposure)
+    if(is40Hex){
+      var up=raw.toUpperCase(), pref=up.slice(0,5), suf=up.slice(5);
+      out.textContent="Detected 40-char SHA-1 hash. Checking k-Anonymity prefix "+pref+"...";
+      fetch("https://"+HIBP_HOST+"/range/"+pref).then(r=>r.text()).then(t=>{
+        var hit=t.split("\n").find(l=>l.trim().split(":")[0]===suf);
+        var cnt=hit?hit.trim().split(":")[1]:"0";
+        setScore(hit?15:100, hit?"EXPOSED HASH":"CLEAN SHA-1", hit?"#ef4444":"#10b981");
+        bg.innerHTML='<span class="tag ok">INPUT: SHA-1 HASH</span> '+(hit?'<span class="tag crit">EXPOSED ('+cnt+' HITS)</span>':'<span class="tag ok">0 BREACH HITS</span>');
+        var msg=hit?("SHA-1 hash appeared "+cnt+" times in public breach corpuses."):("0 matches found for SHA-1 prefix "+pref+".");
+        grid.innerHTML='<div class="vbox"><h3>1. SHA-1 Breach Telemetry</h3><p>'+msg+'</p></div>';
+        setCoach("mstLearn",hit?"crit":"","SHA-1 Hash Auto-Detection",msg);
+        lastDossierText=JSON.stringify({generated_utc:new Date().toISOString(),input_type:"sha1",prefix:pref,matches:cnt},null,2);
+        out.textContent=lastDossierText; document.getElementById("bMstDl").disabled=false;
+      });
+      return;
+    }
+
+    // Mode C: Domain, URL, IPv4, or Email Address (@domain extracted)
+    var cleanHost=isEmail?raw.split("@")[1]:raw.replace(/^https?:\/\//i,"").split("/")[0].split(":")[0];
+    var fullUrl=/^https?:\/\//i.test(raw)?raw:("https://"+cleanHost+"/");
+    var inputLabel=isEmail?("EMAIL DOMAIN ("+cleanHost+")"):cleanHost;
+    out.textContent="Executing parallel 8-vector intelligence sweep on "+inputLabel+"...";
+
+    Promise.all([
+      fetch("/api/recon/ip?target="+encodeURIComponent(cleanHost)).then(r=>r.json()).catch(e=>({error:e.message})),
+      fetch("/api/recon/domain?domain="+encodeURIComponent(cleanHost)).then(r=>r.json()).catch(e=>({error:e.message})),
+      fetch("/api/recon/unshorten?url="+encodeURIComponent(fullUrl)).then(r=>r.json()).catch(e=>({error:e.message})),
+      fetch("/api/recon/headers?url="+encodeURIComponent(fullUrl)).then(r=>r.json()).catch(e=>({error:e.message})),
+      fetch("/api/recon/cloud?domain="+encodeURIComponent(cleanHost)).then(r=>r.json()).catch(e=>({error:e.message})),
+      fetch("/api/recon/intel?domain="+encodeURIComponent(cleanHost)).then(r=>r.json()).catch(e=>({error:e.message}))
+    ]).then(function(res){
+      var ip=res[0], dom=res[1], link=res[2], hdr=res[3], cld=res[4], intl=res[5];
+      var geo=ip.geo||{};
+      var hasTls=(dom.tls||"").length>10;
+      var hasSpf=JSON.stringify(dom.dns_txt||"").indexOf("v=spf1")!==-1;
+      var hasDmarc=JSON.stringify(intl.dmarc_dns||"").indexOf("v=DMARC1")!==-1;
+      var locs=(link.hops||[]).filter(h=>h.toLowerCase().indexOf("location:")===0);
+      var hdrScore=hdr.score||0;
+      var cp=cld.cloud_providers||{}, dv=cld.devops_checks||{};
+      var providers=[];
+      if(cp.microsoft_entra_m365)providers.push("Microsoft Entra/M365");
+      if(cp.google_workspace_gcp)providers.push("Google Workspace/GCP");
+      if(cp.aws_footprint)providers.push("AWS");
+      if(cp.cloudflare_edge)providers.push("Cloudflare");
+      var gitAlert=(dv.git_head_status==="200");
+      var regDate=intl.rdap_registration_date||"";
+      var subs=intl.subdomains||[];
+
+      var pts=0;
+      if(!ip.is_tor_exit)pts+=15;
+      if(hasTls)pts+=25;
+      if(hasSpf)pts+=12;
+      if(hasDmarc)pts+=13;
+      pts+=Math.round((hdrScore/6)*20);
+      if(!gitAlert)pts+=15;
+      setScore(pts, gitAlert?"CRITICAL EXPOSURE":(pts>=75?"STRONG POSTURE":"MODERATE POSTURE"), gitAlert?"#ef4444":(pts>=75?"#10b981":"#f59e0b"));
+
+      if(typeof geo.lat==="number"&&typeof geo.lon==="number"){
+        targetPin={lat:geo.lat,lon:geo.lon,label:(geo.city||cleanHost)+" ("+(geo.countryCode||"")+")"};
+        mapState={lat:(ORIGIN.lat+geo.lat)/2,lon:(ORIGIN.lon+geo.lon)/2,zoom:2};
+        renderOsm();
+      }
+
+      bg.innerHTML=
+        '<span class="tag ok">'+inputLabel+'</span> '+
+        (ip.is_tor_exit?'<span class="tag crit">TOR EXIT NODE</span>':'<span class="tag ok">NON-TOR</span>')+' '+
+        (hasTls?'<span class="tag ok">TLS ACTIVE</span>':'<span class="tag crit">NO TLS</span>')+' '+
+        (hasDmarc?'<span class="tag ok">DMARC ENFORCED</span>':'<span class="tag warn">NO DMARC</span>')+' '+
+        '<span class="tag '+(hdrScore>=4?'ok':'warn')+'">HEADERS '+hdrScore+'/6</span> '+
+        (gitAlert?'<span class="tag crit">.GIT EXPOSED</span>':'<span class="tag ok">.GIT SAFE</span>');
+
+      var boxes=[
+        {t:"1. Network & Routing",b:(geo.query||cleanHost)+" routes via "+(geo.isp||"Unknown ISP")+" ("+(geo.as||"N/A")+") in "+(geo.city||"Unknown")+", "+(geo.country||"")+"."},
+        {t:"2. TLS & Email Auth",b:(hasTls?"HTTPS verified ("+(dom.tls.split("\n")[0]||"active")+"). ":"No port 443 TLS. ")+(hasSpf?"SPF present. ":"No SPF. ")+(hasDmarc?"DMARC policy active.":"No _dmarc TXT record.")},
+        {t:"3. Domain Age (RDAP)",b:regDate?("Registered on "+regDate.slice(0,10)+" via public RDAP registry."):"RDAP registration date unavailable for this TLD or IP."},
+        {t:"4. CT Subdomains",b:subs.length?("Discovered "+subs.length+" cert entries: "+subs.slice(0,4).join(", ")):("No public Certificate Transparency subdomains returned.")},
+        {t:"5. Redirect Chain",b:"Probe: "+(link.probe_method||"HEAD")+". "+(locs.length===0?"Resolved directly (0 redirects).":"Followed "+locs.length+" hop(s): "+locs.join(" -> "))},
+        {t:"6. Browser Hardening",b:"Scored "+hdrScore+"/6 defensive HTTP headers. Missing: "+(Object.keys(hdr.headers||{}).filter(k=>!hdr.headers[k]).join(", ")||"None")+"."},
+        {t:"7. Cloud & SaaS Stack",b:providers.length?("Detected: "+providers.join(", ")+"."):"No public M365, Google, AWS, or Cloudflare markers detected."},
+        {t:"8. DevOps Hygiene",b:".git/HEAD returned HTTP "+(dv.git_head_status||"404")+" and /.well-known/security.txt returned HTTP "+(dv.security_txt_status||"404")+"."}
+      ];
+      grid.innerHTML=boxes.map(x=>'<div class="vbox"><h3>'+x.t+'</h3><p>'+x.b+'</p></div>').join("");
+
+      setCoach("mstLearn",gitAlert?"crit":(pts>=75?"":"warn"),
+        "Unified 8-Vector Intelligence Synthesis for "+inputLabel,
+        boxes.map(x=>x.b).join(" ")
+      );
+
+      lastDossierText=JSON.stringify({generated_utc:new Date().toISOString(),input:raw,resolved_host:cleanHost,posture_score:pts,summary:boxes,raw:{ip:ip,domain:dom,intel:intl,redirects:link,security_headers:hdr,cloud_devops:cld}},null,2);
+      out.textContent=lastDossierText;
+      document.getElementById("bMstDl").disabled=false;
+    });
+  });
+
+  document.getElementById("bMstDl").onclick=function(){
+    if(!lastDossierText)return;
+    var u=URL.createObjectURL(new Blob([lastDossierText],{type:"application/json"}));
+    var a=document.createElement("a"); a.href=u; a.download="vpi-spy-dossier-"+Date.now()+".json";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(u);
+  };
+
+  function toHex(buf){return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");}
+
+  document.getElementById("fIn").onchange=function(ev){
+    var f=ev.target.files&&ev.target.files[0]; if(!f)return;
+    f.arrayBuffer().then(buf=>{
+      var b=new Uint8Array(buf), exif=false, gpsTag=false, eofTrail=0, mime=f.type||"application/octet-stream";
+      if(b.length>4&&b[0]===0xFF&&b[1]===0xD8){
+        mime="image/jpeg";
+        for(var i=2;i<b.length-4;i++){
+          if(b[i]===0x45&&b[i+1]===0x78&&b[i+2]===0x69&&b[i+3]===0x66)exif=true;
+          if(exif&&b[i]===0x88&&b[i+1]===0x25)gpsTag=true;
+          if(b[i]===0xFF&&b[i+1]===0xD9){eofTrail=b.length-(i+2);break;}
+        }
+      } else if(b.length>8&&b[0]===0x89&&b[1]===0x50&&b[2]===0x4E&&b[3]===0x47){
+        mime="image/png";
+        for(var j=8;j<b.length-8;j++){
+          if(b[j]===0x49&&b[j+1]===0x45&&b[j+2]===0x4E&&b[j+3]===0x44){eofTrail=b.length-(j+8);break;}
+        }
+      }
+      crypto.subtle.digest("SHA-256",buf).then(dig=>{
+        shaHex=toHex(dig); document.getElementById("bCopy").disabled=false;
+        document.getElementById("fOut").textContent=JSON.stringify({file:f.name,size_bytes:f.size,mime:mime,exif_detected:exif,gps_tag:gpsTag,trailing_eof_bytes:eofTrail,sha256:shaHex},null,2);
+        if(eofTrail>0)setCoach("forLearn","crit","Hidden Trailing Data Past EOF","Detected "+eofTrail+" extra bytes appended past the image End-Of-File marker.");
+        else if(exif||gpsTag)setCoach("forLearn","warn","EXIF Metadata Found","Embedded EXIF headers"+(gpsTag?" including GPS coordinates":"")+" detected. Download the scrubbed clean image before sharing.");
+        else setCoach("forLearn","","Clean File Structure","No EXIF leaks or trailing EOF bytes found.");
+        if(mime==="image/jpeg"||mime==="image/png"){
+          var img=new Image(), u=URL.createObjectURL(f);
+          img.onload=function(){
+            var c=document.createElement("canvas"); c.width=img.naturalWidth; c.height=img.naturalHeight;
+            c.getContext("2d").drawImage(img,0,0); URL.revokeObjectURL(u);
+            c.toBlob(blob=>{
+              if(cleanUrl)URL.revokeObjectURL(cleanUrl);
+              cleanUrl=URL.createObjectURL(blob); cleanName="clean_"+f.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+              document.getElementById("bScrub").disabled=false;
+            },mime,0.95);
+          };
+          img.src=u;
+        }
+      });
+    });
+  };
+  document.getElementById("bScrub").onclick=function(){if(!cleanUrl)return;var a=document.createElement("a");a.href=cleanUrl;a.download=cleanName;document.body.appendChild(a);a.click();document.body.removeChild(a);};
+  document.getElementById("bCopy").onclick=function(){if(shaHex&&navigator.clipboard)navigator.clipboard.writeText(shaHex);};
+
+  document.getElementById("bEml").onclick=function(){
+    var raw=document.getElementById("emlIn").value||""; if(!raw.trim())return;
+    var lines=raw.replace(/\r\n/g,"\n").replace(/\n[ \t]+/g," ").split("\n");
+    var fromH="", retH="", authH="", received=[];
+    lines.forEach(l=>{
+      var low=l.toLowerCase();
+      if(low.indexOf("from:")===0)fromH=l.slice(5).trim();
+      else if(low.indexOf("return-path:")===0)retH=l.slice(12).trim();
+      else if(low.indexOf("authentication-results:")===0)authH=l.slice(23).trim();
+      else if(low.indexOf("received:")===0)received.push(l.slice(9).trim());
+    });
+    var fromDom=(fromH.match(/@([a-zA-Z0-9.-]+)/)||[])[1]||"", retDom=(retH.match(/@([a-zA-Z0-9.-]+)/)||[])[1]||"";
+    var mismatch=(fromDom&&retDom&&fromDom.toLowerCase()!==retDom.toLowerCase());
+    document.getElementById("emlOut").textContent=JSON.stringify({from:fromH||"n/a",return_path:retH||"n/a",domain_mismatch:mismatch,authentication_results:authH||"n/a",relay_hops:received.length,chain:received.slice().reverse()},null,2);
+    setCoach("emlLearn",mismatch?"crit":"",mismatch?"Sender Domain Mismatch":"Parsed "+received.length+" Relay Hop(s)",mismatch?("From ("+fromDom+") != Return-Path ("+retDom+")."):"Headers parsed locally in browser memory.");
+  };
+
+  document.getElementById("bPwd").onclick=function(){
+    var v=document.getElementById("pwdIn").value, out=document.getElementById("pwdOut"); if(!v)return;
+    crypto.subtle.digest("SHA-1",new TextEncoder().encode(v)).then(h=>{
+      var full=toHex(h).toUpperCase(), pref=full.slice(0,5), suf=full.slice(5);
+      fetch("https://"+HIBP_HOST+"/range/"+pref).then(r=>r.text()).then(t=>{
+        var hit=t.split("\n").find(l=>l.trim().split(":")[0]===suf);
+        out.textContent=hit?"EXPOSED ("+hit.trim().split(":")[1]+" matches)":"CLEAN (0 matches for prefix "+pref+")";
+        setCoach("pwdLearn",hit?"crit":"",hit?"Breach Match Found":"Zero Breach Matches",hit?"Rotate this credential immediately.":"Only 5 hex chars were sent.");
+      }).catch(e=>out.textContent="Error: "+e.message);
+    });
+  };
+
+  document.getElementById("bFeed").onclick=function(){fetch("/api/threats/feed").then(r=>r.json()).then(d=>document.getElementById("feedOut").textContent=JSON.stringify(d,null,2));};
+  document.getElementById("bTrial").onclick=function(){fetch("/api/b2b/trial-key",{method:"POST"}).then(r=>r.json()).then(d=>document.getElementById("apiOut").textContent=JSON.stringify(d,null,2));};
+  document.getElementById("bInv").onclick=function(){fetch("/api/btc/invoice",{method:"POST"}).then(r=>r.json()).then(d=>document.getElementById("apiOut").textContent=JSON.stringify(d,null,2));};
+
+  // Permanent Egyptian Hieroglyphs Stream Background
+  (function initHorusGlyphs(){
+    var cvs=document.getElementById("codeBg");
+    if(!cvs)return;
+    var ctx=cvs.getContext("2d");
+    var glyphs=["\uD80C\uDC80","\uD80C\uDE69","\uD80C\uDDA3","\uD80C\uDDF3","\uD80C\uDFCF","\uD80C\uDD91","\uD80C\uDD43","\uD80C\uDEA9","\uD80C\uDE50","\uD80C\uDD93","\uD80C\uDDEF","\uD80C\uDF00","\uD80C\uDF9B","\uD80C\uDD84","\uD80C\uDD53","\uD80C\uDEFD","\uD80C\uDE1B","\uD80C\uDF5C"];
+    var drops=[], w=0, h=0;
+
+    function resizeGlyphs(){
+      w=cvs.width=window.innerWidth;
+      h=cvs.height=window.innerHeight;
+      var cols=Math.max(12,Math.floor(w/28));
+      drops=[];
+      for(var i=0;i<cols;i++){
+        drops.push({y:Math.random()*h, speed:0.6+Math.random()*1.1});
+      }
+    }
+    window.addEventListener("resize",resizeGlyphs);
+    resizeGlyphs();
+
+    setInterval(function(){
+      var isRed=document.body.classList.contains("redlight");
+      ctx.fillStyle=isRed?"rgba(5,1,1,0.14)":"rgba(4,7,13,0.14)";
+      ctx.fillRect(0,0,w,h);
+      ctx.font="18px 'Segoe UI Historic','Noto Sans Egyptian Hieroglyphs',serif";
+      for(var i=0;i<drops.length;i++){
+        var d=drops[i];
+        var ch=glyphs[Math.floor(Math.random()*glyphs.length)];
+        var isEye=(ch==="\uD80C\uDC80");
+        if(isRed){
+          ctx.fillStyle=isEye?"rgba(255,90,90,0.92)":"rgba(239,68,68,0.55)";
+        } else {
+          ctx.fillStyle=isEye?"rgba(6,182,212,0.90)":"rgba(16,185,129,0.55)";
+        }
+        ctx.fillText(ch, i*28+8, d.y);
+        d.y+=d.speed*16;
+        if(d.y>h+24 && Math.random()>0.92) d.y=-12;
+      }
+    },80);
+  })();
+
+  // Hollow Glass Transparency Cycle (Solid -> Hollow 45% -> Ghost 18%)
+  var glassMode=0;
+  document.getElementById("bHollow").addEventListener("click",function(){
+    glassMode=(glassMode+1)%3;
+    document.body.classList.remove("hollow","ghost");
+    if(glassMode===1){
+      document.body.classList.add("hollow");
+      this.textContent="Glass: Hollow";
+    } else if(glassMode===2){
+      document.body.classList.add("ghost");
+      this.textContent="Glass: Ghost";
+    } else {
+      this.textContent="Glass: Solid";
+    }
+  });
+
+  // Red-Light Night Vision Eye-Saver Mode
+  document.getElementById("bRed").addEventListener("click",function(){
+    var on=document.body.classList.toggle("redlight");
+    this.textContent=on?"Red-Light: ON":"Red-Light: Off";
+  });
+
+  document.querySelectorAll(".preset").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      document.getElementById("mstIn").value=btn.getAttribute("data-demo");
+      document.getElementById("bMst").click();
+    });
+  });
+})();
+</script>
+</body>
+</html>

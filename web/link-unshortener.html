@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Safe Server-Side Link Unshortener & HTTP Redirect Tracer | VPI Spy</title>
+<meta name="description" content="Trace HTTP 301/302 redirect chains and HSTS headers server-side without executing browser JavaScript or tracking scripts.">
+<link rel="canonical" href="https://vpihive.com/link-unshortener.html">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Server-Side Safe Link Unshortener & Redirect Tracer","applicationCategory":"SecurityApplication","operatingSystem":"Web","url":"https://vpihive.com/link-unshortener.html","description":"Trace HTTP 301/302 redirect chains and HSTS headers server-side without executing browser JavaScript or tracking scripts."}</script>
+<style>body{background:#04070d;color:#e2e8f0;font-family:ui-monospace,Consolas,monospace;font-size:13px;margin:0;padding:20px;line-height:1.5}.wrap{max-width:920px;margin:0 auto;display:flex;flex-direction:column;gap:14px}header,footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border-bottom:1px solid #16263d;padding-bottom:10px}footer{border-bottom:none;border-top:1px solid #16263d;padding-top:10px;color:#94a3b8;font-size:12px}.card{background:#090f1a;border:1px solid #16263d;border-radius:6px;padding:16px}h1{font-size:18px;color:#10b981;margin:0 0 6px}h2{font-size:13px;color:#06b6d4;margin:0 0 8px;text-transform:uppercase}.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}input{flex:1;min-width:200px;background:#03060c;border:1px solid #16263d;color:#e2e8f0;padding:7px 10px;border-radius:4px;font:inherit}button,a.btn{background:rgba(16,185,129,.12);border:1px solid #10b981;color:#10b981;padding:7px 12px;border-radius:4px;cursor:pointer;font:inherit;text-decoration:none}button:hover,a.btn:hover{background:#10b981;color:#04070d;font-weight:700}pre{background:#02050a;border:1px solid #16263d;padding:10px;border-radius:4px;overflow:auto;max-height:260px;white-space:pre-wrap;font-size:12px}.scope{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.scope{grid-template-columns:1fr}}.ok-box{border-left:3px solid #10b981;padding-left:10px}.no-box{border-left:3px solid #f59e0b;padding-left:10px}nav a{color:#06b6d4;text-decoration:none;margin-right:10px;font-size:12px}nav a:hover{text-decoration:underline}</style>
+</head>
+<body>
+<div class="wrap">
+<header><div><strong style="color:#10b981">VPI SPY // SECURITY TOOLKIT</strong></div><nav><a href="/">Command Deck</a><a href="/ip-tor-lookup.html">IP &amp; Tor</a><a href="/tls-dns-audit.html">DNS &amp; TLS</a><a href="/link-unshortener.html">Link Tracer</a><a href="/exif-eof-forensics.html">EXIF &amp; EOF</a></nav></header>
+<div class="card"><h1>Server-Side Safe Link Unshortener & Redirect Tracer</h1><p style="color:#94a3b8">Trace HTTP 301/302 redirect chains and HSTS headers server-side without executing browser JavaScript or tracking scripts.</p></div>
+<div class="card"><h2>Trace URL Redirect Chain</h2><div class="row"><input id="in" value="http://example.com" placeholder="http:// or https:// URL"><button id="go">Trace Hops</button></div><pre id="out">Ready.</pre></div>
+<div class="card scope"><div class="ok-box"><h2>What This Tool Verifies</h2><p>Follows up to 8 HTTP redirect hops server-side and reports status codes, Location headers, and Strict-Transport-Security posture.</p></div><div class="no-box"><h2>Technical Scope &amp; Limits</h2><p>Inspects HTTP response headers only; does not execute client-side JavaScript redirects or sandbox downloadable binaries.</p></div></div>
+<footer><span>VPI Spy Open-Source Cybersecurity Suite</span><span>Signal: <a href="https://signal.me/#eu/29GBxTYS1vAuBQZXWamrltA0dfnMCYJoh1U78tVP2uqjfZ1557ZK7aVJK28MO65R" target="_blank" rel="noopener" style="color:#06b6d4">LC_VPI.48</a></span></footer>
+</div>
+<script>
+document.getElementById("go").onclick=function(){var v=document.getElementById("in").value.trim(),o=document.getElementById("out");if(!v)return;o.textContent="Tracing...";fetch("/api/recon/unshorten?url="+encodeURIComponent(v)).then(r=>r.json()).then(d=>o.textContent=JSON.stringify(d,null,2)).catch(e=>o.textContent=e);};
+</script>
+</body>
+</html>

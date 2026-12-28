@@ -1,0 +1,9 @@
+vpi-spy
+*.o
+*.log
+*.tmp
+.zig-cache/
+zig-cache/
+zig-out/
+data/
+.DS_Store

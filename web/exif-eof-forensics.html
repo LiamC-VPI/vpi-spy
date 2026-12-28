@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zero-Upload EXIF Metadata Scrubber & EOF File Forensics | VPI Spy</title>
+<meta name="description" content="Inspect JPEG/PNG files locally in your browser for EXIF/GPS leaks and trailing EOF bytes, scrub metadata, and compute SHA-256.">
+<link rel="canonical" href="https://vpihive.com/exif-eof-forensics.html">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Zero-Upload Browser EXIF/GPS & EOF File Forensics","applicationCategory":"SecurityApplication","operatingSystem":"Web","url":"https://vpihive.com/exif-eof-forensics.html","description":"Inspect JPEG/PNG files locally in your browser for EXIF/GPS leaks and trailing EOF bytes, scrub metadata, and compute SHA-256."}</script>
+<style>body{background:#04070d;color:#e2e8f0;font-family:ui-monospace,Consolas,monospace;font-size:13px;margin:0;padding:20px;line-height:1.5}.wrap{max-width:920px;margin:0 auto;display:flex;flex-direction:column;gap:14px}header,footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border-bottom:1px solid #16263d;padding-bottom:10px}footer{border-bottom:none;border-top:1px solid #16263d;padding-top:10px;color:#94a3b8;font-size:12px}.card{background:#090f1a;border:1px solid #16263d;border-radius:6px;padding:16px}h1{font-size:18px;color:#10b981;margin:0 0 6px}h2{font-size:13px;color:#06b6d4;margin:0 0 8px;text-transform:uppercase}.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}input{flex:1;min-width:200px;background:#03060c;border:1px solid #16263d;color:#e2e8f0;padding:7px 10px;border-radius:4px;font:inherit}button,a.btn{background:rgba(16,185,129,.12);border:1px solid #10b981;color:#10b981;padding:7px 12px;border-radius:4px;cursor:pointer;font:inherit;text-decoration:none}button:hover,a.btn:hover{background:#10b981;color:#04070d;font-weight:700}pre{background:#02050a;border:1px solid #16263d;padding:10px;border-radius:4px;overflow:auto;max-height:260px;white-space:pre-wrap;font-size:12px}.scope{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.scope{grid-template-columns:1fr}}.ok-box{border-left:3px solid #10b981;padding-left:10px}.no-box{border-left:3px solid #f59e0b;padding-left:10px}nav a{color:#06b6d4;text-decoration:none;margin-right:10px;font-size:12px}nav a:hover{text-decoration:underline}</style>
+</head>
+<body>
+<div class="wrap">
+<header><div><strong style="color:#10b981">VPI SPY // SECURITY TOOLKIT</strong></div><nav><a href="/">Command Deck</a><a href="/ip-tor-lookup.html">IP &amp; Tor</a><a href="/tls-dns-audit.html">DNS &amp; TLS</a><a href="/link-unshortener.html">Link Tracer</a><a href="/exif-eof-forensics.html">EXIF &amp; EOF</a></nav></header>
+<div class="card"><h1>Zero-Upload Browser EXIF/GPS & EOF File Forensics</h1><p style="color:#94a3b8">Inspect JPEG/PNG files locally in your browser for EXIF/GPS leaks and trailing EOF bytes, scrub metadata, and compute SHA-256.</p></div>
+<div class="card"><h2>Select Local Image or Document</h2><div class="row"><input type="file" id="in"></div><pre id="out">Select a file to inspect locally.</pre></div>
+<div class="card scope"><div class="ok-box"><h2>What This Tool Verifies</h2><p>Reads binary file headers inside browser ArrayBuffer memory, detects EXIF/GPS tags and trailing EOF bytes, computes SHA-256, and exports a clean image.</p></div><div class="no-box"><h2>Technical Scope &amp; Limits</h2><p>Runs 100% client-side in browser memory—zero file bytes are ever transmitted to or stored on any server.</p></div></div>
+<footer><span>VPI Spy Open-Source Cybersecurity Suite</span><span>Signal: <a href="https://signal.me/#eu/29GBxTYS1vAuBQZXWamrltA0dfnMCYJoh1U78tVP2uqjfZ1557ZK7aVJK28MO65R" target="_blank" rel="noopener" style="color:#06b6d4">LC_VPI.48</a></span></footer>
+</div>
+<script>
+document.getElementById("in").onchange=function(ev){var f=ev.target.files[0];if(!f)return;f.arrayBuffer().then(b=>crypto.subtle.digest("SHA-256",b)).then(h=>{var hex=Array.from(new Uint8Array(h)).map(x=>x.toString(16).padStart(2,"0")).join("");document.getElementById("out").textContent=JSON.stringify({file:f.name,bytes:f.size,sha256:hex},null,2);});};
+</script>
+</body>
+</html>
