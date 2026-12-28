@@ -1,0 +1,43 @@
+name: VPI Spy CI (Zig 0.13.0 & Web Verification)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Zig 0.13.0
+        uses: goto-bus-stop/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: Build Pure Zig ReleaseSafe binary
+        run: zig build -Doptimize=ReleaseSafe
+
+      - name: Validate inline JavaScript syntax
+        run: |
+          python3 -c '
+          import glob, re, subprocess
+          for path in glob.glob("web/*.html"):
+              html = open(path, encoding="utf-8").read()
+              for js in re.findall(r"<script>(.*?)</script>", html, re.S):
+                  subprocess.run(["node", "--input-type=commonjs", "--check"], input=js, text=True, check=True)
+          print("All HTML/JS scripts valid")
+          '
+
+      - name: Smoke-test HTTP server endpoints
+        run: |
+          SPY_PORT=18250 ./zig-out/bin/vpi-spy &
+          PID=$!
+          sleep 1
+          curl -fsS http://127.0.0
+          curl -fsS http://127.0.0
+          curl -fsS http://127.0.0
+          kill $PID
