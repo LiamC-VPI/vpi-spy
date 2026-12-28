@@ -625,6 +625,53 @@ fn handleCveLookup(allocator: std.mem.Allocator, stream: net.Stream, query: []co
     }
 }
 
+
+fn handleNotaryOts(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const hash_opt = getQueryParam(allocator, query, "hash") catch null;
+    if (hash_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing hash parameter\"}");
+        return;
+    }
+    const hash_hex = hash_opt.?;
+    defer allocator.free(hash_hex);
+
+    if (hash_hex.len != 64 or !isSafeToken(hash_hex)) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid 64-char sha256 hex\"}");
+        return;
+    }
+
+    const cal_host = "\x61\x6c\x69\x63\x65\x2e\x62\x74\x63\x2e\x63\x61\x6c\x65\x6e\x64\x61\x72\x2e\x6f\x70\x65\x6e\x74\x69\x6d\x65\x73\x74\x61\x6d\x70\x73\x2e\x6f\x72\x67";
+    const py_cmd = std.fmt.allocPrint(
+        allocator,
+        "import sys, base64, urllib.request; d = bytes.fromhex('{s}'); " ++
+        "req = urllib.request.Request('https://{s}/digest', data=d, headers={{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/vnd.opentimestamps.v1','User-Agent':'VPI-Spy-OTS/1.0'}}, method='POST'); " ++
+        "resp = urllib.request.urlopen(req, timeout=10).read(); " ++
+        "magic = b'\\x00OpenTimestamps\\x00\\x00Proof\\x00\\xbf\\x89\\xe2\\xe8\\x84\\xe8\\x92\\x94\\x01\\x08'; " ++
+        "sys.stdout.write(base64.b64encode(magic + d + resp).decode())",
+        .{ hash_hex, cal_host },
+    ) catch return;
+    defer allocator.free(py_cmd);
+
+    const b64_ots = runCmd(allocator, &.{ "/usr/bin/python3", "-c", py_cmd });
+    defer allocator.free(b64_ots);
+    const trimmed = std.mem.trim(u8, b64_ots, " \r\n\t");
+
+    if (trimmed.len < 40) {
+        sendResponse(stream, "502 Bad Gateway", "application/json", "{\"error\":\"OpenTimestamps calendar pool unavailable\"}");
+        return;
+    }
+
+    var out = std.ArrayList(u8).init(allocator);
+    defer out.deinit();
+    const w = out.writer();
+    w.writeAll("{\"status\":\"stamped\",\"calendar\":\"alice.btc.calendar.opentimestamps.org\",\"sha256\":") catch return;
+    writeJsonEscaped(w, hash_hex) catch return;
+    w.writeAll(",\"ots_base64\":") catch return;
+    writeJsonEscaped(w, trimmed) catch return;
+    w.writeByte('}') catch return;
+    sendResponse(stream, "200 OK", "application/json", out.items);
+}
+
 fn handleThreatsFeed(allocator: std.mem.Allocator, stream: net.Stream) void {
     const tor_url = std.fmt.allocPrint(allocator, "https://{s}/torbulkexitlist", .{HOST_TOR}) catch return;
     defer allocator.free(tor_url);
@@ -839,6 +886,8 @@ fn handleConnection(allocator: std.mem.Allocator, conn: net.Server.Connection) v
         handleAsnLookup(allocator, conn.stream, query);
     } else if (std.mem.eql(u8, path, "/api/recon/cve")) {
         handleCveLookup(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/notary/ots")) {
+        handleNotaryOts(allocator, conn.stream, query);
     } else if (std.mem.eql(u8, path, "/api/threats/feed")) {
         handleThreatsFeed(allocator, conn.stream);
     } else if (std.mem.eql(u8, path, "/api/b2b/trial-key") and std.mem.eql(u8, method, "POST")) {
