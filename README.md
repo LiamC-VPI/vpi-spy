@@ -1,17 +1,21 @@
+![VPI Spy Social Preview](web/social-preview.svg)
+
 # VPI Spy — Open-Source Cybersecurity Recon, TLS Audit & Zero-Upload Forensics
 
-VPI Spy is a lightweight, zero-dependency cybersecurity reconnaissance and client-side digital forensics workstation written in Pure Zig (0.13.0) and vanilla HTML/JS.
+[![VPI Spy CI](https://github.com/LiamC-VPI/vpi-spy/actions/workflows/ci.yml/badge.svg)](https://github.com/LiamC-VPI/vpi-spy/actions/workflows/ci.yml) ![Zig 0.13.0](https://shields.io) ![Zero Custody](https://shields.io) ![License: MIT](https://shields.io)
+
+**Watchful Eye. Zero Custody. One Operator.** — VPI Spy is a lightweight, zero-dependency cybersecurity reconnaissance and client-side digital forensics workstation written in **Pure Zig (`0.13.0`)** and vanilla HTML/JS.
 
 ## Core Security Capabilities
-- **IP Geolocation & Tor Exit Radar:** Maps IPv4/hostnames onto flat OpenStreetMap tiles, inspects BGP ASN/ISP ownership, and cross-checks against the Tor Project exit-node list.
-- **Domain DNS, SPF/DMARC & TLS X-Ray:** Audits A and TXT (SPF/DMARC anti-spoofing) records, Certificate Transparency logs, and live OpenSSL x509 certificate expiration dates.
-- **Server-Side Safe Link Unshortener:** Follows HTTP 301/302 redirect chains via backend curl HEAD requests without loading browser JavaScript or IP trackers.
-- **Zero-Upload Browser File Forensics & Scrubber:** Inspects JPEG/PNG binary ArrayBuffer chunks locally in browser memory for hidden EXIF/GPS tags and trailing payload bytes past EOF (FF D9 / IEND), scrubs metadata via HTML5 Canvas, and computes WebCrypto SHA-256 fingerprints.
-- **k-Anonymity Breach Exposure Check:** Hashes secrets locally via SHA-1 and queries only the 5-character prefix against PwnedPasswords.
+- **All-In-One 8-Vector Smart Recon Sweep:** Auto-detects Domains, URLs, IPv4 addresses, `@handles`, BGP ASNs (`AS13335`), CVEs (`CVE-YYYY-NNNN`), email domains, and 256-bit hashes/BTC TXIDs.
+- **IP Geolocation & Tor Exit Radar:** Plots IPv4/hostnames onto flat OpenStreetMap tiles, inspects BGP ASN/ISP ownership, and cross-checks against the Tor Project bulk exit list.
+- **Domain DNS, SPF/DMARC, RDAP Age & TLS X-Ray:** Audits `A`, `MX`, `TXT` (`SPF`/`DMARC`), RDAP registration date, Certificate Transparency subdomains, and live OpenSSL `x509` certificate dates.
+- **Server-Side Safe Link Unshortener & Header Grader:** Traces HTTP `301`/`302` redirect chains safely and grades 6 defensive browser security headers.
+- **Zero-Upload Browser File & `.EML` Forensics:** Inspects JPEG/PNG binary `ArrayBuffer` chunks locally in browser memory for hidden EXIF/GPS tags and trailing EOF bytes (`FF D9` / `IEND`), scrubs metadata via Canvas, parses raw `.eml` headers, computes WebCrypto `SHA-256` fingerprints, and hands off digests to [VeriTempus](https://veritempus.com).
 
 ## Build & Run
-    zig build-exe src/main.zig -O ReleaseSafe -femit-bin=vpi-spy
-    SPY_PORT=8250 ./vpi-spy
+    zig build -Doptimize=ReleaseSafe
+    SPY_PORT=8250 ./zig-out/bin/vpi-spy
 
 ## Security Contact
-- Encrypted Signal Desk: LC_VPI.48 (https://signal.me/#eu/29GBxTYS1vAuBQZXWamrltA0dfnMCYJoh1U78tVP2uqjfZ1557ZK7aVJK28MO65R)
+- Encrypted Signal Desk: `LC_VPI.48` (https://signal.me/#eu/29GBxTYS1vAuBQZXWamrltA0dfnMCYJoh1U78tVP2uqjfZ1557ZK7aVJK28MO65R)

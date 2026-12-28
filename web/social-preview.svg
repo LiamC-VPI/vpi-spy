@@ -1,0 +1,16 @@
+<svg xmlns="http://w3.org" width="1280" height="640" viewBox="0 0 1280 640" fill="none">
+  <rect width="1280" height="640" fill="#04070d"/>
+  <rect x="24" y="24" width="1232" height="592" rx="16" fill="#090f1a" stroke="#16263d" stroke-width="2"/>
+  <g transform="translate(110, 175) scale(3.4)">
+    <path d="M6 16C18 8 44 8 58 17" stroke="#06b6d4" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M6 28C16 17 46 17 58 28C46 39 16 39 6 28Z" stroke="#10b981" stroke-width="2.5" fill="rgba(16,185,129,0.1)"/>
+    <circle cx="32" cy="28" r="7.5" stroke="#06b6d4" stroke-width="2"/>
+    <circle cx="32" cy="28" r="3.8" fill="#10b981"/>
+    <path d="M32 35.5V46L22 52M39 34C42 42 48 45 53 42" stroke="#10b981" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+  <text x="380" y="235" fill="#10b981" font-family="monospace" font-size="64" font-weight="bold" letter-spacing="6">VPI SPY</text>
+  <text x="380" y="290" fill="#06b6d4" font-family="monospace" font-size="24" font-weight="bold" letter-spacing="3">WATCHFUL EYE. ZERO CUSTODY. ONE OPERATOR.</text>
+  <text x="380" y="345" fill="#e2e8f0" font-family="monospace" font-size="20">Pure Zig 0.13.0 Cyber-Recon &amp; Zero-Upload Browser Forensics</text>
+  <text x="380" y="405" fill="#94a3b8" font-family="monospace" font-size="17">IP/Tor Radar &bull; TLS/SPF/DMARC &bull; RDAP Age &bull; EXIF/EOF Scrubber &bull; OpenAPI 3.1</text>
+  <text x="380" y="465" fill="#10b981" font-family="monospace" font-size="16">github.com  |  Aberdeen, Scotland</text>
+</svg>
