@@ -1,0 +1,46 @@
+name: VPI Spy Multi-Platform Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-releases:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-linux
+            asset: vpi-spy-x86_64-linux
+          - target: aarch64-linux
+            asset: vpi-spy-aarch64-linux
+          - target: aarch64-macos
+            asset: vpi-spy-aarch64-darwin
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Zig 0.13.0
+        uses: goto-bus-stop/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: Build ReleaseSafe binary
+        run: zig build -Doptimize=ReleaseSafe -Dtarget=${{ matrix.target }}
+
+      - name: Package release asset
+        run: |
+          mkdir -p dist
+          cp zig-out/bin/vpi-spy dist/${{ matrix.asset }}
+          sha256sum dist/${{ matrix.asset }} > dist/${{ matrix.asset }}.sha256
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/${{ matrix.asset }}
+            dist/${{ matrix.asset }}.sha256

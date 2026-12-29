@@ -11,20 +11,23 @@
 ### 1. Live Hosted Progressive Web App (No Install Required)
 Open **[spy.vpihive.com](https://spy.vpihive.com)** in any desktop or mobile browser (and click **Install App** / **Add to Home Screen** for the standalone Eye of Horus PWA).
 
-### 2. Clone & Build from Source (Linux / macOS / WSL2)
+### 2. One-Line Terminal Installer (Linux / macOS / WSL2)
+    curl -fsSL https://raw.githubusercontent.com/LiamC-VPI/vpi-spy/main/install.sh | bash
+
+### 3. Clone & Build from Source (Linux / macOS / WSL2)
 **Prerequisites:** `zig` (`0.13.0`), `curl`, `openssl`, and `python3`.
 
     git clone https://github.com/LiamC-VPI/vpi-spy.git
     cd vpi-spy
     zig build -Doptimize=ReleaseSafe
 
-### 3. Self-Hosted Local Web Workstation (`127.0.0.1:8250`)
+### 4. Self-Hosted Local Web Workstation (`127.0.0.1:8250`)
 Run the compiled binary with no arguments to launch the full browser dashboard and REST API locally:
 
     SPY_PORT=8250 ./zig-out/bin/vpi-spy
     # Open http://127.0.0.1:8250 in your browser (API spec at /openapi.json)
 
-### 4. Interactive Terminal UI (`--tui`) & Headless CLI Mode
+### 5. Interactive Terminal UI (`--tui`) & Headless CLI Mode
 Run VPI Spy directly inside any Linux terminal or SSH session without a browser:
 
     ./zig-out/bin/vpi-spy --tui                 # Launch interactive Eye of Horus Terminal UI
