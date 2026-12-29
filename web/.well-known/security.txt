@@ -1,3 +1,3 @@
 Contact: https://signal.me/#eu/29GBxTYS1vAuBQZXWamrltA0dfnMCYJoh1U78tVP2uqjfZ1557ZK7aVJK28MO65R
 Preferred-Languages: en
-Canonical: https://vpihive.com/.well-known/security.txt
+Canonical: https://spy.vpihive.com/.well-known/security.txt

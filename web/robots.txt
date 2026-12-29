@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://vpihive.com/sitemap.xml
+Sitemap: https://spy.vpihive.com/sitemap.xml
