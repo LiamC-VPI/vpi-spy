@@ -1,6 +1,6 @@
 ![VPI Spy Social Preview](web/social-preview.svg)
 
-# VPI Spy — Open-Source Cybersecurity Recon, TLS Audit & Zero-Upload Forensics
+# VPI Spy, Open-Source Cybersecurity Recon, TLS Audit & Zero-Upload Forensics
 
 [![VPI Spy CI](https://github.com/LiamC-VPI/vpi-spy/actions/workflows/ci.yml/badge.svg)](https://github.com/LiamC-VPI/vpi-spy/actions/workflows/ci.yml) ![Zig 0.13.0](https://shields.io) ![Zero Custody](https://shields.io) ![License: MIT](https://shields.io)
 
@@ -46,8 +46,8 @@ Run VPI Spy directly inside any Linux terminal or SSH session without a browser:
 - **Zero-Upload Browser File & `.EML` Forensics:** Inspects JPEG/PNG binary `ArrayBuffer` chunks locally in browser memory for hidden EXIF/GPS tags and trailing EOF bytes (`FF D9` / `IEND`), scrubs metadata via Canvas, parses raw `.eml` headers, computes WebCrypto `SHA-256` fingerprints, and generates Bitcoin OpenTimestamps (`.ots`) receipts or hands off digests to [VeriTempus](https://veritempus.com).
 
 ## VPI Sovereign Ecosystem
-- **VeriTempus Notary Spec & CLI:** [LiamC-VPI/vpi-veritempus-spec](https://github.com/LiamC-VPI/vpi-veritempus-spec) — Zero-knowledge `SHA-256` & Bitcoin OpenTimestamps (`.ots`) proof verification.
-- **VPI Spy Workstation:** [LiamC-VPI/vpi-spy](https://github.com/LiamC-VPI/vpi-spy) — Watchful Eye. Zero Custody. One Operator.
+- **VeriTempus Notary Spec & CLI:** [LiamC-VPI/vpi-veritempus-spec](https://github.com/LiamC-VPI/vpi-veritempus-spec), Zero-knowledge `SHA-256` & Bitcoin OpenTimestamps (`.ots`) proof verification.
+- **VPI Spy Workstation:** [LiamC-VPI/vpi-spy](https://github.com/LiamC-VPI/vpi-spy), Watchful Eye. Zero Custody. One Operator.
 
 ## Security Contact
 - Encrypted Signal Desk: `LC_VPI.48` (https://signal.me/#eu/29GBxTYS1vAuBQZXWamrltA0dfnMCYJoh1U78tVP2uqjfZ1557ZK7aVJK28MO65R)

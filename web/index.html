@@ -268,7 +268,7 @@
         bg.innerHTML='<span class="tag ok">INPUT: 64-CHAR HEX</span> '+(conf?'<span class="tag ok">BTC TX CONFIRMED</span>':'<span class="tag warn">NOT A CONFIRMED BTC TX / SHA-256 HASH</span>');
         var boxes=[
           {t:"1. Input Classification",b:"Detected 64-character (256-bit) hexadecimal string. Checked against Bitcoin mempool.space transaction index."},
-          {t:"2. Bitcoin Ledger Status",b:conf?("Confirmed on-chain at block height "+(tx.mempool.block_height||"verified")+"."):"No confirmed Bitcoin transaction found for this 64-char hex—it may be an unconfirmed TXID or a file SHA-256 digest."}
+          {t:"2. Bitcoin Ledger Status",b:conf?("Confirmed on-chain at block height "+(tx.mempool.block_height||"verified")+"."):"No confirmed Bitcoin transaction found for this 64-char hex, it may be an unconfirmed TXID or a file SHA-256 digest."}
         ];
         grid.innerHTML=boxes.map(x=>'<div class="vbox"><h3>'+x.t+'</h3><p>'+x.b+'</p></div>').join("");
         setCoach("mstLearn","","256-Bit Hex Auto-Detection",boxes.map(x=>x.b).join(" "));
