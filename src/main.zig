@@ -991,20 +991,105 @@ fn cliStampOts(allocator: std.mem.Allocator, hash_hex: []const u8) void {
     stdout.print("\x1b[32m[BITCOIN OPENTIMESTAMPS]\x1b[0m {s}\n", .{std.mem.trim(u8, res, " \r\n")}) catch {};
 }
 
-fn cliCreateInvoice() void {
+fn cliCreateInvoice(allocator: std.mem.Allocator) void {
     const stdout = std.io.getStdOut().writer();
     var rand_bytes: [6]u8 = undefined;
     std.crypto.random.bytes(&rand_bytes);
     const hex = std.fmt.bytesToHex(rand_bytes, .lower);
+
+    const qr_script =
+        "import sys\n" ++
+        "def make_qr_v3(data_str):\n" ++
+        "    # Pure-Python QR Version 3-L (29x29) Byte-mode ISO/IEC 18004 encoder\n" ++
+        "    b = data_str.encode('utf-8')[:53]\n" ++
+        "    bits = [0,1,0,0] + [(len(b)>>i)&1 for i in range(7,-1,-1)]\n" ++
+        "    for c in b: bits += [(c>>i)&1 for i in range(7,-1,-1)]\n" ++
+        "    bits += [0]*min(4, 440 - len(bits))\n" ++
+        "    while len(bits)%8: bits.append(0)\n" ++
+        "    cw = [sum(bits[i+j]<<(7-j) for j in range(8)) for i in range(0,len(bits),8)]\n" ++
+        "    pads = [0xEC, 0x11]; pi = 0\n" ++
+        "    while len(cw) < 55: cw.append(pads[pi%2]); pi += 1\n" ++
+        "    # GF(256) RS(70, 55) -> 15 ECC bytes\n" ++
+        "    exp = [1]*512; log = [0]*256; x = 1\n" ++
+        "    for i in range(1,255):\n" ++
+        "        x <<= 1\n" ++
+        "        if x & 0x100: x ^= 0x11d\n" ++
+        "        exp[i] = x; log[x] = i\n" ++
+        "    for i in range(255,512): exp[i] = exp[i-255]\n" ++
+        "    def gf_mul(a,b): return 0 if a==0 or b==0 else exp[log[a]+log[b]]\n" ++
+        "    gen = [1]\n" ++
+        "    for i in range(15):\n" ++
+        "        nxt = [0]*(len(gen)+1)\n" ++
+        "        for j,g in enumerate(gen):\n" ++
+        "            nxt[j] ^= g; nxt[j+1] ^= gf_mul(g, exp[i])\n" ++
+        "        gen = nxt\n" ++
+        "    rem = list(cw) + [0]*15\n" ++
+        "    for i in range(55):\n" ++
+        "        c = rem[i]\n" ++
+        "        if c:\n" ++
+        "            for j in range(16): rem[i+j] ^= gf_mul(gen[j], c)\n" ++
+        "    codewords = cw + rem[55:]\n" ++
+        "    N = 29; M = [[None]*N for _ in range(N)]\n" ++
+        "    def finder(r,c):\n" ++
+        "        for dr in range(-1,8):\n" ++
+        "            for dc in range(-1,8):\n" ++
+        "                rr,cc = r+dr,c+dc\n" ++
+        "                if 0<=rr<N and 0<=cc<N:\n" ++
+        "                    M[rr][cc] = 1 if (0<=dr<=6 and 0<=dc<=6 and (dr in (0,6) or dc in (0,6) or (2<=dr<=4 and 2<=dc<=4))) else 0\n" ++
+        "    finder(0,0); finder(0,N-7); finder(N-7,0)\n" ++
+        "    for dr in range(-2,3):\n" ++
+        "        for dc in range(-2,3): M[22+dr][22+dc] = 1 if (max(abs(dr),abs(dc)) in (0,2)) else 0\n" ++
+        "    for i in range(8,N-8): M[6][i] = M[i][6] = 1 if i%2==0 else 0\n" ++
+        "    for i in range(9):\n" ++
+        "        if M[8][i] is None: M[8][i] = 0\n" ++
+        "        if M[i][8] is None: M[i][8] = 0\n" ++
+        "    for i in range(8): M[8][N-1-i] = 0; M[N-1-i][8] = 0\n" ++
+        "    M[N-8][8] = 1\n" ++
+        "    all_bits = [((w>>(7-i))&1) for w in codewords for i in range(8)] + [0]*7\n" ++
+        "    bi = 0; up = True; col = N-1\n" ++
+        "    while col > 0:\n" ++
+        "        if col == 6: col -= 1\n" ++
+        "        rows = range(N-1,-1,-1) if up else range(N)\n" ++
+        "        for r in rows:\n" ++
+        "            for dc in (0,1):\n" ++
+        "                cc = col - dc\n" ++
+        "                if M[r][cc] is None:\n" ++
+        "                    bit = all_bits[bi]; bi += 1\n" ++
+        "                    if (r+cc)%2 == 0: bit ^= 1\n" ++
+        "                    M[r][cc] = bit\n" ++
+        "        up = not up; col -= 2\n" ++
+        "    fmt = [1,1,1,0,1,1,1,1,1,0,0,0,1,0,0]\n" ++
+        "    c1 = [(8,0),(8,1),(8,2),(8,3),(8,4),(8,5),(8,7),(8,8),(7,8),(5,8),(4,8),(3,8),(2,8),(1,8),(0,8)]\n" ++
+        "    c2 = [(N-1,8),(N-2,8),(N-3,8),(N-4,8),(N-5,8),(N-6,8),(N-7,8),(8,N-8),(8,N-7),(8,N-6),(8,N-5),(8,N-4),(8,N-3),(8,N-2),(8,N-1)]\n" ++
+        "    for i in range(15): M[c1[i][0]][c1[i][1]] = M[c2[i][0]][c2[i][1]] = fmt[i]\n" ++
+        "    Q = [[0]*(N+4) for _ in range(N+4)]\n" ++
+        "    for r in range(N):\n" ++
+        "        for c in range(N): Q[r+2][c+2] = M[r][c]\n" ++
+        "    lines = []\n" ++
+        "    for r in range(0, len(Q), 2):\n" ++
+        "        row = ''\n" ++
+        "        for c in range(len(Q)):\n" ++
+        "            t = Q[r][c]; b2 = Q[r+1][c] if r+1<len(Q) else 0\n" ++
+        "            row += '█' if (t and b2) else ('▀' if t else ('▄' if b2 else ' '))\n" ++
+        "        lines.append('  ' + row)\n" ++
+        "    return '\\n'.join(lines)\n" ++
+        "print(make_qr_v3(sys.argv[1]))\n";
+
+    const ln_uri = std.fmt.allocPrint(allocator, "lightning:{s}", .{COINOS_LN}) catch return;
+    defer allocator.free(ln_uri);
+    const qr_art = runCmd(allocator, &.{ "/usr/bin/python3", "-c", qr_script, ln_uri });
+    defer allocator.free(qr_art);
+
     stdout.print(
         "\n\x1b[33m=== VPI SPY 30-DAY COMMERCIAL API SETTLEMENT ===\x1b[0m\n" ++
         "Invoice ID        : INV-{s}\n" ++
         "Amount            : $29 USD (30-Day Unlimited Recon API)\n" ++
         "Coinos Lightning  : \x1b[36m{s}\x1b[0m  (Memo: VPI-SPY-30D-{s})\n" ++
         "On-Chain Bitcoin  : \x1b[32m{s}\x1b[0m\n" ++
+        "Scan Lightning QR (Mobile Wallet):\n\x1b[37m{s}\x1b[0m\n" ++
         "Verify TXID       : ./vpi-spy --verify-tx <64-char-txid>\n" ++
         "Encrypted Signal  : LC_VPI.48\n\n",
-        .{ hex, COINOS_LN, hex, BTC_TREASURY },
+        .{ hex, COINOS_LN, hex, BTC_TREASURY, std.mem.trimRight(u8, qr_art, "\r\n") },
     ) catch {};
 }
 
@@ -1076,7 +1161,7 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
             const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
             cliStampOts(allocator, std.mem.trim(u8, inp, " \r\t"));
         } else if (std.mem.eql(u8, choice, "4")) {
-            cliCreateInvoice();
+            cliCreateInvoice(allocator);
         } else if (std.mem.eql(u8, choice, "5")) {
             stdout.print("Enter 64-char Bitcoin TXID: ", .{}) catch {};
             const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
@@ -1113,7 +1198,7 @@ pub fn main() !void {
             cliStampOts(allocator, args[2]);
             return;
         } else if (std.mem.eql(u8, cmd, "--invoice")) {
-            cliCreateInvoice();
+            cliCreateInvoice(allocator);
             return;
         } else if (std.mem.eql(u8, cmd, "--verify-tx") and args.len >= 3) {
             cliVerifyTx(allocator, args[2]);
