@@ -4,7 +4,7 @@
 
 [![VPI Spy CI](https://github.com/LiamC-VPI/vpi-spy/actions/workflows/ci.yml/badge.svg)](https://github.com/LiamC-VPI/vpi-spy/actions/workflows/ci.yml) ![Zig 0.13.0](https://shields.io) ![Zero Custody](https://shields.io) ![License: MIT](https://shields.io)
 
-**Watchful Eye. Zero Custody. One Operator.** — VPI Spy is a lightweight, zero-dependency cybersecurity reconnaissance and client-side digital forensics workstation written in **Pure Zig (`0.13.0`)** and vanilla HTML/JS.
+**Watchful Eye. Zero Custody. One Operator.**  VPI Spy is a lightweight, zero-dependency cybersecurity reconnaissance and client-side digital forensics workstation written in **Pure Zig (`0.13.0`)** and vanilla HTML/JS.
 
 ## Four Ways to Use VPI Spy
 
