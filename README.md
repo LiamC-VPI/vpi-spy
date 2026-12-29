@@ -17,6 +17,17 @@
     zig build -Doptimize=ReleaseSafe
     SPY_PORT=8250 ./zig-out/bin/vpi-spy
 
+
+## Interactive Terminal UI (TUI) & CLI Mode
+In addition to the web PWA on `127.0.0.1:8250`, the same Pure Zig binary runs natively in any Linux terminal or SSH session:
+- `./vpi-spy --tui` — Launch the interactive Eye of Horus Terminal UI (with Red-Light night mode)
+- `./vpi-spy --scan <target>` — Run Network/ASN + live OpenSSL TLS x509 audit
+- `./vpi-spy --file <path>` — Run zero-upload EXIF, EOF & `SHA-256` file forensics
+- `./vpi-spy --ots <sha256>` — Stamp a 64-char `SHA-256` digest onto Bitcoin OpenTimestamps (`.ots`)
+- `./vpi-spy --invoice` — Generate a 30-day Coinos Lightning / Bitcoin settlement invoice
+- `./vpi-spy --verify-tx <txid>` — Verify an on-chain Bitcoin transaction via `mempool.space`
+- `./vpi-spy --trial-key` — Mint an instant 24h recon trial API key
+
 ## Security Contact
 - Encrypted Signal Desk: `LC_VPI.48` (https://signal.me/#eu/29GBxTYS1vAuBQZXWamrltA0dfnMCYJoh1U78tVP2uqjfZ1557ZK7aVJK28MO65R)
 

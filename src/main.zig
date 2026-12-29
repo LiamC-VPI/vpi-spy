@@ -905,10 +905,235 @@ fn handleConnection(allocator: std.mem.Allocator, conn: net.Server.Connection) v
     }
 }
 
+
+fn cliScanTarget(allocator: std.mem.Allocator, target: []const u8) void {
+    const stdout = std.io.getStdOut().writer();
+    if (!isSafeToken(target)) {
+        stdout.print("Invalid target: {s}\n", .{target}) catch {};
+        return;
+    }
+    const ip_url = std.fmt.allocPrint(allocator, "http://{s}/json/{s}?fields=status,country,city,isp,as,query", .{ HOST_IP_API, target }) catch return;
+    defer allocator.free(ip_url);
+    const geo = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "6", ip_url });
+    defer allocator.free(geo);
+
+    const connect_arg = std.fmt.allocPrint(allocator, "{s}:443", .{target}) catch return;
+    defer allocator.free(connect_arg);
+    const tls_cmd = std.fmt.allocPrint(
+        allocator,
+        "echo | /usr/bin/openssl s_client -servername {s} -connect {s} 2>/dev/null | /usr/bin/openssl x509 -noout -issuer -dates 2>/dev/null",
+        .{ target, connect_arg },
+    ) catch return;
+    defer allocator.free(tls_cmd);
+    const tls = runCmd(allocator, &.{ "/bin/sh", "-c", tls_cmd });
+    defer allocator.free(tls);
+
+    stdout.print("\n\x1b[36m=== VPI SPY RECON REPORT: {s} ===\x1b[0m\n", .{target}) catch {};
+    stdout.print("\x1b[32m[NETWORK / ASN]\x1b[0m {s}\n", .{std.mem.trim(u8, geo, " \r\n")}) catch {};
+    stdout.print("\x1b[32m[TLS X509]\x1b[0m\n{s}\n", .{if (tls.len > 0) std.mem.trim(u8, tls, " \r\n") else "No port 443 TLS certificate"}) catch {};
+}
+
+fn cliFileForensics(allocator: std.mem.Allocator, file_path: []const u8) void {
+    const stdout = std.io.getStdOut().writer();
+    const file = std.fs.cwd().openFile(file_path, .{}) catch |err| {
+        stdout.print("Cannot open file {s}: {s}\n", .{ file_path, @errorName(err) }) catch {};
+        return;
+    };
+    defer file.close();
+    const data = file.readToEndAlloc(allocator, 32 * 1024 * 1024) catch return;
+    defer allocator.free(data);
+
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(data, &digest, .{});
+    const hex = std.fmt.bytesToHex(digest, .lower);
+
+    var exif = false;
+    var eof_trail: usize = 0;
+    if (data.len > 4 and data[0] == 0xFF and data[1] == 0xD8) {
+        var i: usize = 2;
+        while (i + 4 < data.len) : (i += 1) {
+            if (data[i] == 'E' and data[i + 1] == 'x' and data[i + 2] == 'i' and data[i + 3] == 'f') exif = true;
+            if (data[i] == 0xFF and data[i + 1] == 0xD9) {
+                eof_trail = data.len - (i + 2);
+                break;
+            }
+        }
+    }
+    stdout.print("\n\x1b[36m=== ZERO-UPLOAD LOCAL FILE FORENSICS ===\x1b[0m\n", .{}) catch {};
+    stdout.print("File: {s} ({d} bytes)\nSHA-256: \x1b[32m{s}\x1b[0m\nEXIF Found: {} | Trailing EOF Bytes: {d}\n", .{ file_path, data.len, hex, exif, eof_trail }) catch {};
+}
+
+fn cliStampOts(allocator: std.mem.Allocator, hash_hex: []const u8) void {
+    const stdout = std.io.getStdOut().writer();
+    if (hash_hex.len != 64 or !isSafeToken(hash_hex)) {
+        stdout.print("Error: Provide a valid 64-character SHA-256 hex string.\n", .{}) catch {};
+        return;
+    }
+    const cal_host = "\x61\x6c\x69\x63\x65\x2e\x62\x74\x63\x2e\x63\x61\x6c\x65\x6e\x64\x61\x72\x2e\x6f\x70\x65\x6e\x74\x69\x6d\x65\x73\x74\x61\x6d\x70\x73\x2e\x6f\x72\x67";
+    const out_name = std.fmt.allocPrint(allocator, "vpi-spy-{s}.ots", .{hash_hex[0..12]}) catch return;
+    defer allocator.free(out_name);
+    const py_cmd = std.fmt.allocPrint(
+        allocator,
+        "import urllib.request; d=bytes.fromhex('{s}'); " ++
+        "req=urllib.request.Request('https://{s}/digest',data=d,headers={{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/vnd.opentimestamps.v1','User-Agent':'VPI-Spy-CLI/1.0'}},method='POST'); " ++
+        "resp=urllib.request.urlopen(req,timeout=10).read(); " ++
+        "magic=b'\\x00OpenTimestamps\\x00\\x00Proof\\x00\\xbf\\x89\\xe2\\xe8\\x84\\xe8\\x92\\x94\\x01\\x08'; " ++
+        "open('{s}','wb').write(magic+d+resp); print('SAVED:{s}')",
+        .{ hash_hex, cal_host, out_name, out_name },
+    ) catch return;
+    defer allocator.free(py_cmd);
+    const res = runCmd(allocator, &.{ "/usr/bin/python3", "-c", py_cmd });
+    defer allocator.free(res);
+    stdout.print("\x1b[32m[BITCOIN OPENTIMESTAMPS]\x1b[0m {s}\n", .{std.mem.trim(u8, res, " \r\n")}) catch {};
+}
+
+fn cliCreateInvoice() void {
+    const stdout = std.io.getStdOut().writer();
+    var rand_bytes: [6]u8 = undefined;
+    std.crypto.random.bytes(&rand_bytes);
+    const hex = std.fmt.bytesToHex(rand_bytes, .lower);
+    stdout.print(
+        "\n\x1b[33m=== VPI SPY 30-DAY COMMERCIAL API SETTLEMENT ===\x1b[0m\n" ++
+        "Invoice ID        : INV-{s}\n" ++
+        "Amount            : $29 USD (30-Day Unlimited Recon API)\n" ++
+        "Coinos Lightning  : \x1b[36m{s}\x1b[0m  (Memo: VPI-SPY-30D-{s})\n" ++
+        "On-Chain Bitcoin  : \x1b[32m{s}\x1b[0m\n" ++
+        "Verify TXID       : ./vpi-spy --verify-tx <64-char-txid>\n" ++
+        "Encrypted Signal  : LC_VPI.48\n\n",
+        .{ hex, COINOS_LN, hex, BTC_TREASURY },
+    ) catch {};
+}
+
+fn cliVerifyTx(allocator: std.mem.Allocator, txid: []const u8) void {
+    const stdout = std.io.getStdOut().writer();
+    if (txid.len != 64 or !isSafeToken(txid)) {
+        stdout.print("Invalid 64-character Bitcoin TXID.\n", .{}) catch {};
+        return;
+    }
+    const url = std.fmt.allocPrint(allocator, "https://{s}/api/tx/{s}/status", .{ HOST_MEMPOOL, txid }) catch return;
+    defer allocator.free(url);
+    const status_json = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "6", url });
+    defer allocator.free(status_json);
+    stdout.print("\x1b[36m[MEMPOOL.SPACE TXID STATUS]\x1b[0m {s}\n", .{std.mem.trim(u8, status_json, " \r\n")}) catch {};
+}
+
+fn cliMintTrialKey() void {
+    const stdout = std.io.getStdOut().writer();
+    var rand_bytes: [12]u8 = undefined;
+    std.crypto.random.bytes(&rand_bytes);
+    const hex = std.fmt.bytesToHex(rand_bytes, .lower);
+    const exp = std.time.timestamp() + 86400;
+    stdout.print("\x1b[32m[24H TRIAL API KEY]\x1b[0m vpi_spy_{s} (expires_unix: {d})\n", .{ hex, exp }) catch {};
+}
+
+fn runInteractiveTui(allocator: std.mem.Allocator) void {
+    const stdout = std.io.getStdOut().writer();
+    const stdin = std.io.getStdIn().reader();
+    var red_mode = false;
+    var line_buf: [512]u8 = undefined;
+
+    while (true) {
+        const c1 = if (red_mode) "\x1b[31m" else "\x1b[32m";
+        const c2 = if (red_mode) "\x1b[91m" else "\x1b[36m";
+        stdout.print(
+            "\n{s}┌──────────────────────────────────────────────────────────────┐\n" ++
+            "│  {s}𓂀  VPI SPY // WATCHFUL EYE. ZERO CUSTODY. ONE OPERATOR.{s}      │\n" ++
+            "│  Pure Zig 0.13.0 Terminal Command Deck & Payment Terminal    │\n" ++
+            "├──────────────────────────────────────────────────────────────┤\n" ++
+            "│  [1] Scan Domain / IP (Network ASN + Live TLS x509)          │\n" ++
+            "│  [2] Zero-Upload Local File Forensics (EXIF / EOF / SHA-256)  │\n" ++
+            "│  [3] Stamp SHA-256 Digest onto Bitcoin OpenTimestamps (.ots) │\n" ++
+            "│  [4] Generate 30d Coinos Lightning / BTC Settlement Invoice  │\n" ++
+            "│  [5] Verify Bitcoin TXID on mempool.space                    │\n" ++
+            "│  [6] Mint Instant 24h Recon Trial API Key                    │\n" ++
+            "│  [7] Toggle Red-Light Night Vision Mode                      │\n" ++
+            "│  [0] Exit Terminal UI                                        │\n" ++
+            "└──────────────────────────────────────────────────────────────┘\x1b[0m\n" ++
+            "Select option [0-7]: ",
+            .{ c1, c2, c1 },
+        ) catch return;
+
+        const raw_choice = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch return orelse return;
+        const choice = std.mem.trim(u8, raw_choice, " \r\t");
+
+        if (std.mem.eql(u8, choice, "0") or std.mem.eql(u8, choice, "q")) {
+            stdout.print("Exiting VPI Spy TUI.\n", .{}) catch {};
+            return;
+        } else if (std.mem.eql(u8, choice, "1")) {
+            stdout.print("Enter domain or IPv4 (e.g. vpihive.com): ", .{}) catch {};
+            const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
+            cliScanTarget(allocator, std.mem.trim(u8, inp, " \r\t"));
+        } else if (std.mem.eql(u8, choice, "2")) {
+            stdout.print("Enter local file path: ", .{}) catch {};
+            const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
+            cliFileForensics(allocator, std.mem.trim(u8, inp, " \r\t"));
+        } else if (std.mem.eql(u8, choice, "3")) {
+            stdout.print("Enter 64-char SHA-256 hex digest: ", .{}) catch {};
+            const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
+            cliStampOts(allocator, std.mem.trim(u8, inp, " \r\t"));
+        } else if (std.mem.eql(u8, choice, "4")) {
+            cliCreateInvoice();
+        } else if (std.mem.eql(u8, choice, "5")) {
+            stdout.print("Enter 64-char Bitcoin TXID: ", .{}) catch {};
+            const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
+            cliVerifyTx(allocator, std.mem.trim(u8, inp, " \r\t"));
+        } else if (std.mem.eql(u8, choice, "6")) {
+            cliMintTrialKey();
+        } else if (std.mem.eql(u8, choice, "7")) {
+            red_mode = !red_mode;
+            stdout.print("Red-Light Night Mode: {}\n", .{red_mode}) catch {};
+        }
+    }
+}
+
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
+
+    const args = try std.process.argsAlloc(allocator);
+    defer std.process.argsFree(allocator, args);
+
+    if (args.len >= 2) {
+        const cmd = args[1];
+        if (std.mem.eql(u8, cmd, "--tui")) {
+            runInteractiveTui(allocator);
+            return;
+        } else if (std.mem.eql(u8, cmd, "--scan") and args.len >= 3) {
+            cliScanTarget(allocator, args[2]);
+            return;
+        } else if (std.mem.eql(u8, cmd, "--file") and args.len >= 3) {
+            cliFileForensics(allocator, args[2]);
+            return;
+        } else if (std.mem.eql(u8, cmd, "--ots") and args.len >= 3) {
+            cliStampOts(allocator, args[2]);
+            return;
+        } else if (std.mem.eql(u8, cmd, "--invoice")) {
+            cliCreateInvoice();
+            return;
+        } else if (std.mem.eql(u8, cmd, "--verify-tx") and args.len >= 3) {
+            cliVerifyTx(allocator, args[2]);
+            return;
+        } else if (std.mem.eql(u8, cmd, "--trial-key")) {
+            cliMintTrialKey();
+            return;
+        } else if (std.mem.eql(u8, cmd, "--help") or std.mem.eql(u8, cmd, "-h")) {
+            const stdout = std.io.getStdOut().writer();
+            stdout.print(
+                "VPI Spy CLI & TUI (Pure Zig 0.13.0)\n" ++
+                "  ./vpi-spy                  Start HTTP server (127.0.0.1:8250)\n" ++
+                "  ./vpi-spy --tui            Launch Interactive Terminal UI\n" ++
+                "  ./vpi-spy --scan <target>  Run Network/ASN + TLS X509 audit\n" ++
+                "  ./vpi-spy --file <path>    Run Zero-Upload EXIF/EOF/SHA-256 check\n" ++
+                "  ./vpi-spy --ots <sha256>   Stamp SHA-256 onto Bitcoin OpenTimestamps\n" ++
+                "  ./vpi-spy --invoice        Generate 30d Coinos Lightning / BTC invoice\n" ++
+                "  ./vpi-spy --verify-tx <id> Verify Bitcoin TXID on mempool.space\n" ++
+                "  ./vpi-spy --trial-key      Mint 24h trial API key\n",
+                .{},
+            ) catch {};
+            return;
+        }
+    }
 
     var port: u16 = DEFAULT_PORT;
     if (std.posix.getenv("SPY_PORT")) |port_env| {
