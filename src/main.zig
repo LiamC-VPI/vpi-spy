@@ -850,6 +850,10 @@ fn handleConnection(allocator: std.mem.Allocator, conn: net.Server.Connection) v
         handleHealth(allocator, conn.stream);
     } else if (std.mem.eql(u8, path, "/openapi.json")) {
         sendResponse(conn.stream, "200 OK", "application/json", OPENAPI_SPEC);
+    } else if (std.mem.eql(u8, path, "/icon-192.png")) {
+        serveFile(allocator, conn.stream, "web/icon-192.png", "image/png");
+    } else if (std.mem.eql(u8, path, "/icon-512.png")) {
+        serveFile(allocator, conn.stream, "web/icon-512.png", "image/png");
     } else if (std.mem.eql(u8, path, "/manifest.webmanifest")) {
         serveFile(allocator, conn.stream, "web/manifest.webmanifest", "application/manifest+json; charset=utf-8");
     } else if (std.mem.eql(u8, path, "/robots.txt")) {
