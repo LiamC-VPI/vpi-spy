@@ -910,17 +910,55 @@ fn handleConnection(allocator: std.mem.Allocator, conn: net.Server.Connection) v
 }
 
 
-fn cliScanTarget(allocator: std.mem.Allocator, target: []const u8) void {
+fn cliFullSweep(allocator: std.mem.Allocator, raw_target: []const u8, red_mode: bool) void {
     const stdout = std.io.getStdOut().writer();
+    const target = std.mem.trim(u8, raw_target, " \r\t");
     if (!isSafeToken(target)) {
-        stdout.print("Invalid target: {s}\n", .{target}) catch {};
+        stdout.print("Invalid target format.\n", .{}) catch {};
         return;
     }
-    const ip_url = std.fmt.allocPrint(allocator, "http://{s}/json/{s}?fields=status,country,city,isp,as,query", .{ HOST_IP_API, target }) catch return;
+
+    const c_pri = if (red_mode) "\x1b[31m" else "\x1b[32m";
+    const c_sec = if (red_mode) "\x1b[91m" else "\x1b[36m";
+    const c_warn = if (red_mode) "\x1b[31m" else "\x1b[33m";
+    const c_rst = "\x1b[0m";
+
+    stdout.print("{s}Scanning {s} across 6 live OSINT & DevOps vectors...{s}\n", .{ c_sec, target, c_rst }) catch {};
+
+    // 1. IP Geo & ASN
+    const ip_url = std.fmt.allocPrint(allocator, "http://{s}/json/{s}?fields=status,country,city,isp,as,hosting,query", .{ HOST_IP_API, target }) catch return;
     defer allocator.free(ip_url);
-    const geo = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "6", ip_url });
+    const geo = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "5", ip_url });
     defer allocator.free(geo);
 
+    // 2. Tor Exit Check
+    const tor_url = std.fmt.allocPrint(allocator, "https://{s}/torbulkexitlist", .{HOST_TOR}) catch return;
+    defer allocator.free(tor_url);
+    const tor_list = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "4", tor_url });
+    defer allocator.free(tor_list);
+    var is_tor = false;
+    var t_lines = std.mem.splitScalar(u8, tor_list, '\n');
+    while (t_lines.next()) |line| {
+        if (std.mem.eql(u8, std.mem.trim(u8, line, " \r\t"), target)) {
+            is_tor = true;
+            break;
+        }
+    }
+
+    // 3. DNS SPF & DMARC
+    const txt_url = std.fmt.allocPrint(allocator, "https://{s}/resolve?name={s}&type=TXT", .{ HOST_DNS_GOOGLE, target }) catch return;
+    defer allocator.free(txt_url);
+    const txt_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "4", txt_url });
+    defer allocator.free(txt_raw);
+    const has_spf = std.mem.indexOf(u8, txt_raw, "v=spf1") != null;
+
+    const dmarc_url = std.fmt.allocPrint(allocator, "https://{s}/resolve?name=_dmarc.{s}&type=TXT", .{ HOST_DNS_GOOGLE, target }) catch return;
+    defer allocator.free(dmarc_url);
+    const dmarc_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "4", dmarc_url });
+    defer allocator.free(dmarc_raw);
+    const has_dmarc = std.mem.indexOf(u8, dmarc_raw, "v=DMARC1") != null;
+
+    // 4. OpenSSL TLS x509
     const connect_arg = std.fmt.allocPrint(allocator, "{s}:443", .{target}) catch return;
     defer allocator.free(connect_arg);
     const tls_cmd = std.fmt.allocPrint(
@@ -931,10 +969,100 @@ fn cliScanTarget(allocator: std.mem.Allocator, target: []const u8) void {
     defer allocator.free(tls_cmd);
     const tls = runCmd(allocator, &.{ "/bin/sh", "-c", tls_cmd });
     defer allocator.free(tls);
+    const has_tls = tls.len > 10;
 
-    stdout.print("\n\x1b[36m=== VPI SPY RECON REPORT: {s} ===\x1b[0m\n", .{target}) catch {};
-    stdout.print("\x1b[32m[NETWORK / ASN]\x1b[0m {s}\n", .{std.mem.trim(u8, geo, " \r\n")}) catch {};
-    stdout.print("\x1b[32m[TLS X509]\x1b[0m\n{s}\n", .{if (tls.len > 0) std.mem.trim(u8, tls, " \r\n") else "No port 443 TLS certificate"}) catch {};
+    // 5. Security Headers & .git/HEAD DevOps Check
+    const probe_url = std.fmt.allocPrint(allocator, "https://{s}/", .{target}) catch return;
+    defer allocator.free(probe_url);
+    const hdr_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sSL", "-D", "-", "-o", "/dev/null", "-m", "5", probe_url });
+    defer allocator.free(hdr_raw);
+    var hdr_score: u8 = 0;
+    if (std.ascii.indexOfIgnoreCase(hdr_raw, "strict-transport-security:") != null) hdr_score += 1;
+    if (std.ascii.indexOfIgnoreCase(hdr_raw, "content-security-policy:") != null) hdr_score += 1;
+    if (std.ascii.indexOfIgnoreCase(hdr_raw, "x-frame-options:") != null) hdr_score += 1;
+    if (std.ascii.indexOfIgnoreCase(hdr_raw, "x-content-type-options:") != null) hdr_score += 1;
+    if (std.ascii.indexOfIgnoreCase(hdr_raw, "referrer-policy:") != null) hdr_score += 1;
+    if (std.ascii.indexOfIgnoreCase(hdr_raw, "permissions-policy:") != null) hdr_score += 1;
+
+    const git_url = std.fmt.allocPrint(allocator, "https://{s}/.git/HEAD", .{target}) catch return;
+    defer allocator.free(git_url);
+    const git_code_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-m", "4", git_url });
+    defer allocator.free(git_code_raw);
+    const git_code = std.mem.trim(u8, git_code_raw, " \r\n");
+    const git_exposed = std.mem.eql(u8, git_code, "200");
+
+    // 6. RDAP Registration Date
+    const rdap_host = "\x72\x64\x61\x70\x2e\x6f\x72\x67";
+    const rdap_url = std.fmt.allocPrint(allocator, "https://{s}/domain/{s}", .{ rdap_host, target }) catch return;
+    defer allocator.free(rdap_url);
+    const rdap_raw = runCmd(allocator, &.{ "/usr/bin/curl", "-sSL", "-m", "5", rdap_url });
+    defer allocator.free(rdap_raw);
+    var reg_date: []const u8 = "N/A";
+    if (std.mem.indexOf(u8, rdap_raw, "\"registration\"")) |r_idx| {
+        const tail = rdap_raw[r_idx..];
+        if (std.mem.indexOf(u8, tail, "\"eventDate\":\"")) |d_idx| {
+            const d_start = tail[d_idx + 13 ..];
+            if (std.mem.indexOfScalar(u8, d_start, '"')) |q_end| {
+                reg_date = d_start[0..@min(q_end, 10)];
+            }
+        }
+    }
+
+    var pts: u8 = 0;
+    if (!is_tor) pts += 15;
+    if (has_tls) pts += 25;
+    if (has_spf) pts += 12;
+    if (has_dmarc) pts += 13;
+    pts += @intCast((@as(u16, hdr_score) * 20) / 6);
+    if (!git_exposed) pts += 15;
+
+    const filled: usize = @as(usize, pts) / 10;
+    var bar_buf: [32]u8 = undefined;
+    var b_idx: usize = 0;
+    var k: usize = 0;
+    while (k < 10) : (k += 1) {
+        if (k < filled) {
+            @memcpy(bar_buf[b_idx .. b_idx + 3], "█");
+            b_idx += 3;
+        } else {
+            @memcpy(bar_buf[b_idx .. b_idx + 3], "░");
+            b_idx += 3;
+        }
+    }
+
+    stdout.print(
+        "\n{s}┌──────────────────────────────────────────────────────────────────────┐\n" ++
+        "│  6-VECTOR INTELLIGENCE DOSSIER :: {s:<34} │\n" ++
+        "├──────────────────────────────────────────────────────────────────────┤\n" ++
+        "│  POSTURE INDEX : [{s}] {d:>3}%  |  TOR EXIT: {s:<6}                │\n" ++
+        "│  TLS X509      : {s:<12} |  SPF: {s:<5} |  DMARC: {s:<6}         │\n" ++
+        "│  SEC HEADERS   : {d}/6          |  .GIT/HEAD: HTTP {s:<4}               │\n" ++
+        "│  RDAP REG DATE : {s:<12}                                        │\n" ++
+        "└──────────────────────────────────────────────────────────────────────┘{s}\n",
+        .{
+            c_pri,
+            target,
+            bar_buf[0..b_idx],
+            pts,
+            if (is_tor) "YES!" else "CLEAN",
+            if (has_tls) "ACTIVE" else "MISSING",
+            if (has_spf) "PASS" else "NONE",
+            if (has_dmarc) "ACTIVE" else "NONE",
+            hdr_score,
+            git_code,
+            reg_date,
+            c_rst,
+        },
+    ) catch {};
+
+    stdout.print("{s}[NETWORK / ASN]{s} {s}\n", .{ c_sec, c_rst, std.mem.trim(u8, geo, " \r\n") }) catch {};
+    if (has_tls) {
+        stdout.print("{s}[TLS CERT]{s}\n{s}\n", .{ c_warn, c_rst, std.mem.trim(u8, tls, " \r\n") }) catch {};
+    }
+}
+
+fn cliScanTarget(allocator: std.mem.Allocator, target: []const u8) void {
+    cliFullSweep(allocator, target, false);
 }
 
 fn cliFileForensics(allocator: std.mem.Allocator, file_path: []const u8) void {
@@ -952,19 +1080,51 @@ fn cliFileForensics(allocator: std.mem.Allocator, file_path: []const u8) void {
     const hex = std.fmt.bytesToHex(digest, .lower);
 
     var exif = false;
+    var gps = false;
     var eof_trail: usize = 0;
     if (data.len > 4 and data[0] == 0xFF and data[1] == 0xD8) {
         var i: usize = 2;
         while (i + 4 < data.len) : (i += 1) {
             if (data[i] == 'E' and data[i + 1] == 'x' and data[i + 2] == 'i' and data[i + 3] == 'f') exif = true;
+            if (exif and data[i] == 0x88 and data[i + 1] == 0x25) gps = true;
             if (data[i] == 0xFF and data[i + 1] == 0xD9) {
                 eof_trail = data.len - (i + 2);
                 break;
             }
         }
     }
-    stdout.print("\n\x1b[36m=== ZERO-UPLOAD LOCAL FILE FORENSICS ===\x1b[0m\n", .{}) catch {};
-    stdout.print("File: {s} ({d} bytes)\nSHA-256: \x1b[32m{s}\x1b[0m\nEXIF Found: {} | Trailing EOF Bytes: {d}\n", .{ file_path, data.len, hex, exif, eof_trail }) catch {};
+    stdout.print("\n\x1b[36m┌─── ZERO-UPLOAD LOCAL FILE FORENSICS ───────────────────────────┐\x1b[0m\n", .{}) catch {};
+    stdout.print("  File         : {s} ({d} bytes)\n  SHA-256      : \x1b[32m{s}\x1b[0m\n  EXIF / GPS   : EXIF={} | GPS={}\n  EOF Trailing : {d} bytes\n", .{ file_path, data.len, hex, exif, gps, eof_trail }) catch {};
+    stdout.print("\x1b[36m└────────────────────────────────────────────────────────────────┘\x1b[0m\n", .{}) catch {};
+}
+
+fn cliEmlForensics(allocator: std.mem.Allocator, file_path: []const u8) void {
+    const stdout = std.io.getStdOut().writer();
+    const file = std.fs.cwd().openFile(file_path, .{}) catch |err| {
+        stdout.print("Cannot open .eml file {s}: {s}\n", .{ file_path, @errorName(err) }) catch {};
+        return;
+    };
+    defer file.close();
+    const data = file.readToEndAlloc(allocator, 2 * 1024 * 1024) catch return;
+    defer allocator.free(data);
+
+    var hops: usize = 0;
+    var from_line: []const u8 = "not found";
+    var ret_line: []const u8 = "not found";
+    var auth_line: []const u8 = "not found";
+
+    var lines = std.mem.splitScalar(u8, data, '\n');
+    while (lines.next()) |raw_l| {
+        const l = std.mem.trim(u8, raw_l, " \r\t");
+        if (std.ascii.startsWithIgnoreCase(l, "received:")) hops += 1;
+        if (std.ascii.startsWithIgnoreCase(l, "from:")) from_line = l[0..@min(l.len, 62)];
+        if (std.ascii.startsWithIgnoreCase(l, "return-path:")) ret_line = l[0..@min(l.len, 62)];
+        if (std.ascii.startsWithIgnoreCase(l, "authentication-results:")) auth_line = l[0..@min(l.len, 62)];
+    }
+
+    stdout.print("\n\x1b[36m┌─── LOCAL .EML PHISHING HEADER ANALYSIS ────────────────────────┐\x1b[0m\n", .{}) catch {};
+    stdout.print("  Relay Hops   : {d}\n  {s}\n  {s}\n  {s}\n", .{ hops, from_line, ret_line, auth_line }) catch {};
+    stdout.print("\x1b[36m└────────────────────────────────────────────────────────────────┘\x1b[0m\n", .{}) catch {};
 }
 
 fn cliStampOts(allocator: std.mem.Allocator, hash_hex: []const u8) void {
@@ -1124,54 +1284,75 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
     while (true) {
         const c1 = if (red_mode) "\x1b[31m" else "\x1b[32m";
         const c2 = if (red_mode) "\x1b[91m" else "\x1b[36m";
+        const c3 = if (red_mode) "\x1b[31m" else "\x1b[33m";
+        const rst = "\x1b[0m";
+
+        // Clear screen & draw full-screen tactical HUD
+        stdout.print("\x1b[2J\x1b[H", .{}) catch return;
         stdout.print(
-            "\n{s}┌──────────────────────────────────────────────────────────────┐\n" ++
-            "│  {s}𓂀  VPI SPY // WATCHFUL EYE. ZERO CUSTODY. ONE OPERATOR.{s}      │\n" ++
-            "│  Pure Zig 0.13.0 Terminal Command Deck & Payment Terminal    │\n" ++
-            "├──────────────────────────────────────────────────────────────┤\n" ++
-            "│  [1] Scan Domain / IP (Network ASN + Live TLS x509)          │\n" ++
-            "│  [2] Zero-Upload Local File Forensics (EXIF / EOF / SHA-256)  │\n" ++
-            "│  [3] Stamp SHA-256 Digest onto Bitcoin OpenTimestamps (.ots) │\n" ++
-            "│  [4] Generate 30d Coinos Lightning / BTC Settlement Invoice  │\n" ++
-            "│  [5] Verify Bitcoin TXID on mempool.space                    │\n" ++
-            "│  [6] Mint Instant 24h Recon Trial API Key                    │\n" ++
-            "│  [7] Toggle Red-Light Night Vision Mode                      │\n" ++
-            "│  [0] Exit Terminal UI                                        │\n" ++
-            "└──────────────────────────────────────────────────────────────┘\x1b[0m\n" ++
-            "Select option [0-7]: ",
-            .{ c1, c2, c1 },
+            "{s}╔══════════════════════════════════════════════════════════════════════╗\n" ++
+            "║  {s}𓂀  VPI SPY // WATCHFUL EYE. ZERO CUSTODY. ONE OPERATOR.{s}              ║\n" ++
+            "║  Pure Zig 0.13.0 Terminal Workstation | Aberdeen Node | Port :8250   ║\n" ++
+            "╠══════════════════════════════════╦═══════════════════════════════════╣\n" ++
+            "║  {s}RECON & FORENSICS MODULES{s}       ║  {s}NOTARY & TERMINAL PAYMENTS{s}       ║\n" ++
+            "║  [1] All-In-One 6-Vector Sweep   ║  [4] Stamp SHA-256 -> BTC .OTS    ║\n" ++
+            "║  [2] Local File EXIF/EOF/SHA256  ║  [5] Lightning QR & BTC Invoice   ║\n" ++
+            "║  [3] Local .EML Phishing Audit   ║  [6] Verify TXID (mempool.space)  ║\n" ++
+            "║                                  ║  [7] Mint 24h Trial API Key       ║\n" ++
+            "╠══════════════════════════════════╩═══════════════════════════════════╣\n" ++
+            "║  [8] Night-Vision Red-Light: {s:<4}  |  [0] Exit Terminal Workstation    ║\n" ++
+            "╚══════════════════════════════════════════════════════════════════════╝{s}\n" ++
+            "Select module [0-8]: ",
+            .{
+                c1,
+                c2,
+                c1,
+                c3,
+                c1,
+                c3,
+                c1,
+                if (red_mode) "ON " else "OFF",
+                rst,
+            },
         ) catch return;
 
         const raw_choice = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch return orelse return;
         const choice = std.mem.trim(u8, raw_choice, " \r\t");
 
         if (std.mem.eql(u8, choice, "0") or std.mem.eql(u8, choice, "q")) {
-            stdout.print("Exiting VPI Spy TUI.\n", .{}) catch {};
+            stdout.print("\x1b[2J\x1b[HExiting VPI Spy Terminal Workstation.\n", .{}) catch {};
             return;
+        } else if (std.mem.eql(u8, choice, "8")) {
+            red_mode = !red_mode;
+            continue;
         } else if (std.mem.eql(u8, choice, "1")) {
-            stdout.print("Enter domain or IPv4 (e.g. vpihive.com): ", .{}) catch {};
+            stdout.print("Enter target domain or IPv4 (e.g. vpihive.com): ", .{}) catch {};
             const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
-            cliScanTarget(allocator, std.mem.trim(u8, inp, " \r\t"));
+            cliFullSweep(allocator, inp, red_mode);
         } else if (std.mem.eql(u8, choice, "2")) {
             stdout.print("Enter local file path: ", .{}) catch {};
             const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
             cliFileForensics(allocator, std.mem.trim(u8, inp, " \r\t"));
         } else if (std.mem.eql(u8, choice, "3")) {
+            stdout.print("Enter local .eml file path: ", .{}) catch {};
+            const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
+            cliEmlForensics(allocator, std.mem.trim(u8, inp, " \r\t"));
+        } else if (std.mem.eql(u8, choice, "4")) {
             stdout.print("Enter 64-char SHA-256 hex digest: ", .{}) catch {};
             const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
             cliStampOts(allocator, std.mem.trim(u8, inp, " \r\t"));
-        } else if (std.mem.eql(u8, choice, "4")) {
-            cliCreateInvoice(allocator);
         } else if (std.mem.eql(u8, choice, "5")) {
+            cliCreateInvoice(allocator);
+        } else if (std.mem.eql(u8, choice, "6")) {
             stdout.print("Enter 64-char Bitcoin TXID: ", .{}) catch {};
             const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
             cliVerifyTx(allocator, std.mem.trim(u8, inp, " \r\t"));
-        } else if (std.mem.eql(u8, choice, "6")) {
-            cliMintTrialKey();
         } else if (std.mem.eql(u8, choice, "7")) {
-            red_mode = !red_mode;
-            stdout.print("Red-Light Night Mode: {}\n", .{red_mode}) catch {};
+            cliMintTrialKey();
         }
+
+        stdout.print("\n{s}[Press Enter to return to Command Deck]{s}", .{ c2, rst }) catch {};
+        _ = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch {};
     }
 }
 
