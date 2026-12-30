@@ -165,12 +165,16 @@ var ttl_cache: [32]CacheEntry = [_]CacheEntry{.{
     .expires_at = 0,
 }} ** 32;
 var ttl_next_slot: usize = 0;
+var cache_hits: u64 = 0;
+var cache_misses: u64 = 0;
+var server_start_ts: i64 = 0;
 
 fn cacheGet(allocator: std.mem.Allocator, key: []const u8) ?[]u8 {
     if (key.len == 0 or key.len > 160) return null;
     const now = std.time.timestamp();
     for (&ttl_cache) |*entry| {
         if (entry.key_len == key.len and entry.expires_at > now and std.mem.eql(u8, entry.key[0..entry.key_len], key)) {
+            cache_hits += 1;
             return allocator.dupe(u8, entry.val) catch null;
         }
     }
@@ -215,6 +219,7 @@ fn runCmdCached(allocator: std.mem.Allocator, cache_key: []const u8, ttl_secs: i
     if (cacheGet(allocator, cache_key)) |hit| {
         return hit;
     }
+    cache_misses += 1;
     const fresh = runCmd(allocator, argv);
     if (fresh.len > 0) {
         cachePut(cache_key, fresh, ttl_secs);
@@ -925,6 +930,8 @@ fn handleConnection(allocator: std.mem.Allocator, conn: net.Server.Connection) v
         serveFile(allocator, conn.stream, "web/icon-192.png", "image/png");
     } else if (std.mem.eql(u8, path, "/icon-512.png")) {
         serveFile(allocator, conn.stream, "web/icon-512.png", "image/png");
+    } else if (std.mem.eql(u8, path, "/sw.js")) {
+        serveFile(allocator, conn.stream, "web/sw.js", "application/javascript");
     } else if (std.mem.eql(u8, path, "/manifest.webmanifest")) {
         serveFile(allocator, conn.stream, "web/manifest.webmanifest", "application/manifest+json; charset=utf-8");
     } else if (std.mem.eql(u8, path, "/robots.txt")) {
@@ -1000,6 +1007,74 @@ const HistoryItem = struct {
 var tui_history: [12]HistoryItem = undefined;
 var tui_history_count: usize = 0;
 
+fn getHistoryPath(allocator: std.mem.Allocator) ?[]u8 {
+    const home = std.posix.getenv("HOME") orelse return null;
+    const dir = std.fmt.allocPrint(allocator, "{s}/.vpi-spy", .{home}) catch return null;
+    defer allocator.free(dir);
+    std.fs.cwd().makePath(dir) catch {};
+    return std.fmt.allocPrint(allocator, "{s}/.vpi-spy/history.json", .{home}) catch null;
+}
+
+fn savePersistentHistory(allocator: std.mem.Allocator) void {
+    const path = getHistoryPath(allocator) orelse return;
+    defer allocator.free(path);
+    const f = std.fs.cwd().createFile(path, .{}) catch return;
+    defer f.close();
+    const w = f.writer();
+    w.writeAll("[\n") catch return;
+    var i: usize = 0;
+    while (i < tui_history_count) : (i += 1) {
+        const it = tui_history[i];
+        if (i > 0) w.writeAll(",\n") catch return;
+        std.fmt.format(
+            w,
+            "  {{\"target\":\"{s}\",\"pts\":{d},\"delta\":{d},\"tls\":{},\"headers\":{d},\"sha\":\"{s}\"}}",
+            .{ it.target[0..it.target_len], it.pts, it.delta, it.has_tls, it.hdr_score, it.sha_prefix },
+        ) catch return;
+    }
+    w.writeAll("\n]\n") catch return;
+}
+
+fn loadPersistentHistory(allocator: std.mem.Allocator) void {
+    const path = getHistoryPath(allocator) orelse return;
+    defer allocator.free(path);
+    const f = std.fs.cwd().openFile(path, .{}) catch return;
+    defer f.close();
+    const raw = f.readToEndAlloc(allocator, 64 * 1024) catch return;
+    defer allocator.free(raw);
+
+    var lines = std.mem.splitScalar(u8, raw, '\n');
+    while (lines.next()) |line| {
+        if (tui_history_count >= tui_history.len) break;
+        const t_needle = "\"target\":\"";
+        const p_needle = "\"pts\":";
+        const s_needle = "\"sha\":\"";
+        const t_pos = std.mem.indexOf(u8, line, t_needle) orelse continue;
+        const t_start = t_pos + t_needle.len;
+        const t_end = std.mem.indexOfScalarPos(u8, line, t_start, '"') orelse continue;
+        const p_pos = std.mem.indexOf(u8, line, p_needle) orelse continue;
+        const p_start = p_pos + p_needle.len;
+        const p_end = std.mem.indexOfScalarPos(u8, line, p_start, ',') orelse continue;
+        const s_pos = std.mem.indexOf(u8, line, s_needle) orelse continue;
+        const s_start = s_pos + s_needle.len;
+        const s_end = std.mem.indexOfScalarPos(u8, line, s_start, '"') orelse continue;
+
+        const pts_val = std.fmt.parseInt(u8, line[p_start..p_end], 10) catch 0;
+        const has_tls = std.mem.indexOf(u8, line, "\"tls\":true") != null;
+        var rec: HistoryItem = undefined;
+        rec.target_len = @min(t_end - t_start, 40);
+        @memcpy(rec.target[0..rec.target_len], line[t_start .. t_start + rec.target_len]);
+        rec.pts = pts_val;
+        rec.delta = 0;
+        rec.has_tls = has_tls;
+        rec.hdr_score = 5;
+        const slen = @min(s_end - s_start, 16);
+        @memcpy(rec.sha_prefix[0..slen], line[s_start .. s_start + slen]);
+        tui_history[tui_history_count] = rec;
+        tui_history_count += 1;
+    }
+}
+
 fn recordTuiHistory(target: []const u8, pts: u8, has_tls: bool, hdr_score: u8, sha_hex: []const u8) void {
     var prev_pts: ?u8 = null;
     var i: usize = 0;
@@ -1040,46 +1115,33 @@ fn getTermDims() TermDims {
     const rc = std.posix.system.ioctl(std.posix.STDOUT_FILENO, std.posix.T.IOCGWINSZ, @intFromPtr(&ws));
     if (rc == 0 and ws.ws_col >= 76) {
         return .{
-            .cols = @min(@as(usize, ws.ws_col) - 2, 160),
+            .cols = @as(usize, ws.ws_col),
             .rows = if (ws.ws_row >= 20) @as(usize, ws.ws_row) else 24,
         };
     }
-    return .{ .cols = 108, .rows = 36 };
+    return .{ .cols = 110, .rows = 36 };
 }
 
 fn getTermWidth() usize {
-    var ws: std.posix.winsize = .{ .ws_row = 24, .ws_col = 110, .ws_xpixel = 0, .ws_ypixel = 0 };
-    const rc = std.posix.system.ioctl(std.posix.STDOUT_FILENO, std.posix.T.IOCGWINSZ, @intFromPtr(&ws));
-    if (rc == 0 and ws.ws_col >= 76) {
-        return @min(@as(usize, ws.ws_col) - 2, 160);
-    }
     return getTermDims().cols;
 }
 
 fn printHorizBorder(writer: anytype, left: []const u8, mid: []const u8, right: []const u8, total_w: usize, split_at: usize) void {
     writer.writeAll(left) catch {};
-    var i: usize = 1;
-    while (i + 1 < total_w) : (i += 1) {
+    var i: usize = 2;
+    while (i < total_w) : (i += 1) {
         if (split_at > 0 and i == split_at) {
             writer.writeAll(mid) catch {};
         } else {
             writer.writeAll("═") catch {};
         }
     }
-    writer.writeAll(right) catch {};
-    writer.writeByte('\n') catch {};
+    writer.print("\x1b[{d}G{s}\n", .{ total_w, right }) catch {};
 }
 
 fn printPaddedRow(writer: anytype, text: []const u8, visible_len: usize, total_w: usize, border_col: []const u8, rst: []const u8) void {
-    writer.print("{s}║{s} {s}", .{ border_col, rst, text }) catch {};
-    const inner_max = if (total_w > 3) total_w - 3 else 1;
-    if (visible_len < inner_max) {
-        var pad: usize = inner_max - visible_len;
-        while (pad > 0) : (pad -= 1) {
-            writer.writeByte(' ') catch {};
-        }
-    }
-    writer.print("{s}║{s}\n", .{ border_col, rst }) catch {};
+    _ = visible_len;
+    writer.print("{s}║{s} {s}\x1b[{d}G{s}║{s}\n", .{ border_col, rst, text, total_w, border_col, rst }) catch {};
 }
 
 fn printSplitRow(
@@ -1093,19 +1155,12 @@ fn printSplitRow(
     border_col: []const u8,
     rst: []const u8,
 ) void {
-    writer.print("{s}║{s} {s}", .{ border_col, rst, left_txt }) catch {};
-    const left_max = if (split_at > 2) split_at - 2 else 1;
-    if (left_vis < left_max) {
-        var p1: usize = left_max - left_vis;
-        while (p1 > 0) : (p1 -= 1) writer.writeByte(' ') catch {};
-    }
-    writer.print("{s}║{s} {s}", .{ border_col, rst, right_txt }) catch {};
-    const right_max = if (total_w > split_at + 3) total_w - split_at - 3 else 1;
-    if (right_vis < right_max) {
-        var p2: usize = right_max - right_vis;
-        while (p2 > 0) : (p2 -= 1) writer.writeByte(' ') catch {};
-    }
-    writer.print("{s}║{s}\n", .{ border_col, rst }) catch {};
+    _ = left_vis;
+    _ = right_vis;
+    writer.print(
+        "{s}║{s} {s}\x1b[{d}G{s}║{s} {s}\x1b[{d}G{s}║{s}\n",
+        .{ border_col, rst, left_txt, split_at, border_col, rst, right_txt, total_w, border_col, rst },
+    ) catch {};
 }
 
 fn readSingleKey() u8 {
@@ -1366,6 +1421,25 @@ fn cliOmniSweep(allocator: std.mem.Allocator, raw_inp: []const u8, red_mode: boo
             std.mem.trim(u8, geo, " \r\n"),
         },
     ) catch {};
+}
+
+fn cliScanGate(allocator: std.mem.Allocator, target: []const u8, json_mode: bool, min_posture: u8) void {
+    const stdout = std.io.getStdOut().writer();
+    if (!isSafeToken(target)) {
+        std.process.exit(2);
+    }
+    const m = computeSweepMetrics(allocator, target);
+    if (json_mode) {
+        stdout.print(
+            "{{\"target\":\"{s}\",\"posture_pct\":{d},\"min_posture\":{d},\"passed\":{},\"tor_exit\":{},\"tls\":{},\"spf\":{},\"dmarc\":{},\"headers\":{d},\"git_exposed\":{}}}\n",
+            .{ target, m.pts, min_posture, (m.pts >= min_posture and !m.git_exposed), m.is_tor, m.has_tls, m.has_spf, m.has_dmarc, m.hdr_score, m.git_exposed },
+        ) catch {};
+    } else {
+        cliOmniSweep(allocator, target, false);
+    }
+    if (m.pts < min_posture or m.git_exposed) {
+        std.process.exit(1);
+    }
 }
 
 fn cliScanTarget(allocator: std.mem.Allocator, target: []const u8) void {
@@ -1678,6 +1752,7 @@ fn cliMintTrialKey() void {
 }
 
 fn runInteractiveTui(allocator: std.mem.Allocator) void {
+    loadPersistentHistory(allocator);
     const stdout = std.io.getStdOut().writer();
     const stdin = std.io.getStdIn().reader();
     var red_mode = false;
@@ -1879,6 +1954,7 @@ pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
+    server_start_ts = std.time.timestamp();
 
     const args = try std.process.argsAlloc(allocator);
     defer std.process.argsFree(allocator, args);
@@ -1889,7 +1965,21 @@ pub fn main() !void {
             runInteractiveTui(allocator);
             return;
         } else if (std.mem.eql(u8, cmd, "--scan") and args.len >= 3) {
-            cliScanTarget(allocator, args[2]);
+            var json_out = false;
+            var min_pts: u8 = 0;
+            var ai: usize = 3;
+            while (ai < args.len) : (ai += 1) {
+                if (std.mem.eql(u8, args[ai], "--json")) json_out = true;
+                if (std.mem.eql(u8, args[ai], "--min-posture") and ai + 1 < args.len) {
+                    min_pts = std.fmt.parseInt(u8, args[ai + 1], 10) catch 0;
+                    ai += 1;
+                }
+            }
+            if (json_out or min_pts > 0) {
+                cliScanGate(allocator, args[2], json_out, min_pts);
+            } else {
+                cliScanTarget(allocator, args[2]);
+            }
             return;
         } else if (std.mem.eql(u8, cmd, "--batch") and args.len >= 3) {
             cliBatchSweep(allocator, args[2]);
