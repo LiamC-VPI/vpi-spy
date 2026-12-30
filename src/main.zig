@@ -910,6 +910,73 @@ fn handleConnection(allocator: std.mem.Allocator, conn: net.Server.Connection) v
 }
 
 
+var last_tui_target: [64]u8 = undefined;
+var last_tui_target_len: usize = 0;
+var last_tui_sha256: [64]u8 = undefined;
+var has_last_tui_sha: bool = false;
+var last_tui_score: u8 = 0;
+
+fn getTermWidth() usize {
+    var ws: std.posix.winsize = .{ .ws_row = 24, .ws_col = 110, .ws_xpixel = 0, .ws_ypixel = 0 };
+    const rc = std.posix.system.ioctl(std.posix.STDOUT_FILENO, std.posix.T.IOCGWINSZ, @intFromPtr(&ws));
+    if (rc == 0 and ws.ws_col >= 76) {
+        return @min(@as(usize, ws.ws_col) - 2, 160);
+    }
+    return 108;
+}
+
+fn printHorizBorder(writer: anytype, left: []const u8, mid: []const u8, right: []const u8, total_w: usize, split_at: usize) void {
+    writer.writeAll(left) catch {};
+    var i: usize = 1;
+    while (i + 1 < total_w) : (i += 1) {
+        if (split_at > 0 and i == split_at) {
+            writer.writeAll(mid) catch {};
+        } else {
+            writer.writeAll("═") catch {};
+        }
+    }
+    writer.writeAll(right) catch {};
+    writer.writeByte('\n') catch {};
+}
+
+fn printPaddedRow(writer: anytype, text: []const u8, visible_len: usize, total_w: usize, border_col: []const u8, rst: []const u8) void {
+    writer.print("{s}║{s} {s}", .{ border_col, rst, text }) catch {};
+    const inner_max = if (total_w > 3) total_w - 3 else 1;
+    if (visible_len < inner_max) {
+        var pad: usize = inner_max - visible_len;
+        while (pad > 0) : (pad -= 1) {
+            writer.writeByte(' ') catch {};
+        }
+    }
+    writer.print("{s}║{s}\n", .{ border_col, rst }) catch {};
+}
+
+fn printSplitRow(
+    writer: anytype,
+    left_txt: []const u8,
+    left_vis: usize,
+    right_txt: []const u8,
+    right_vis: usize,
+    total_w: usize,
+    split_at: usize,
+    border_col: []const u8,
+    rst: []const u8,
+) void {
+    writer.print("{s}║{s} {s}", .{ border_col, rst, left_txt }) catch {};
+    const left_max = if (split_at > 2) split_at - 2 else 1;
+    if (left_vis < left_max) {
+        var p1: usize = left_max - left_vis;
+        while (p1 > 0) : (p1 -= 1) writer.writeByte(' ') catch {};
+    }
+    writer.print("{s}║{s} {s}", .{ border_col, rst, right_txt }) catch {};
+    const right_max = if (total_w > split_at + 3) total_w - split_at - 3 else 1;
+    if (right_vis < right_max) {
+        var p2: usize = right_max - right_vis;
+        while (p2 > 0) : (p2 -= 1) writer.writeByte(' ') catch {};
+    }
+    writer.print("{s}║{s}\n", .{ border_col, rst }) catch {};
+}
+
 fn readSingleKey() u8 {
     const fd = std.posix.STDIN_FILENO;
     const orig = std.posix.tcgetattr(fd) catch {
@@ -1124,6 +1191,12 @@ fn cliOmniSweep(allocator: std.mem.Allocator, raw_inp: []const u8, red_mode: boo
     var d_hash: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(dossier_json, &d_hash, .{});
     const d_hex = std.fmt.bytesToHex(d_hash, .lower);
+
+    @memcpy(&last_tui_sha256, &d_hex);
+    has_last_tui_sha = true;
+    last_tui_score = m.pts;
+    last_tui_target_len = @min(target.len, last_tui_target.len);
+    @memcpy(last_tui_target[0..last_tui_target_len], target[0..last_tui_target_len]);
 
     const out_fname = std.fmt.allocPrint(allocator, "vpi-spy-dossier-{s}.json", .{target}) catch return;
     defer allocator.free(out_fname);
@@ -1480,39 +1553,87 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
     var line_buf: [512]u8 = undefined;
 
     while (true) {
+        const w = getTermWidth();
+        const split = w / 2;
         const c1 = if (red_mode) "\x1b[31m" else "\x1b[32m";
         const c2 = if (red_mode) "\x1b[91m" else "\x1b[36m";
         const c3 = if (red_mode) "\x1b[31m" else "\x1b[33m";
+        const c_dim = if (red_mode) "\x1b[31m" else "\x1b[90m";
         const rst = "\x1b[0m";
 
+        const ts = std.time.timestamp();
+        var telemetry_buf: [160]u8 = undefined;
+        const tel_str = if (has_last_tui_sha)
+            std.fmt.bufPrint(
+                &telemetry_buf,
+                "LAST SCAN: {s} ({d}%)  |  DOSSIER SHA-256: {s}...  |  PRESS [s] TO STAMP .OTS",
+                .{ last_tui_target[0..last_tui_target_len], last_tui_score, last_tui_sha256[0..16] },
+            ) catch "READY"
+        else
+            std.fmt.bufPrint(
+                &telemetry_buf,
+                "UTC EPOCH: {d}  |  LOCAL DAEMON: 127.0.0.1:8250  |  PRESS [d] FOR INSTANT LIVE DEMO",
+                .{ts},
+            ) catch "READY";
+
         stdout.print("\x1b[2J\x1b[H", .{}) catch return;
-        stdout.print(
-            "{s}╔══════════════════════════════════════════════════════════════════════╗\n" ++
-            "║  {s}𓂀  VPI SPY // WATCHFUL EYE. ZERO CUSTODY. ONE OPERATOR.{s}              ║\n" ++
-            "║  Instant Single-Key Workstation | Aberdeen Node | Port :8250         ║\n" ++
-            "╠══════════════════════════════════╦═══════════════════════════════════╣\n" ++
-            "║  {s}RECON & FORENSICS (1-KEY){s}       ║  {s}NOTARY, PAYMENTS & WATCHDOG{s}      ║\n" ++
-            "║  [1] Smart Omni-Sweep (@/AS/CVE) ║  [5] Stamp SHA-256 -> BTC .OTS    ║\n" ++
-            "║  [2] File EXIF Scrubber & SHA256 ║  [6] Lightning QR & BTC Invoice   ║\n" ++
-            "║  [3] Local .EML Phishing Audit   ║  [7] Verify TXID (mempool.space)  ║\n" ++
-            "║  [4] Batch Multi-Target File     ║  [8] Mint 24h Trial API Key       ║\n" ++
-            "║                                  ║  [9] Live Domain Watchdog (30s)   ║\n" ++
-            "╠══════════════════════════════════╩═══════════════════════════════════╣\n" ++
-            "║  [r] Red-Light Night Mode: {s:<4}  |  [q] Exit Terminal Workstation    ║\n" ++
-            "╚══════════════════════════════════════════════════════════════════════╝{s}\n" ++
-            "Press hotkey [1-9, r, q]: ",
-            .{
-                c1,
-                c2,
-                c1,
-                c3,
-                c1,
-                c3,
-                c1,
-                if (red_mode) "ON " else "OFF",
-                rst,
-            },
+
+        // Top Header + Block-Art Eye of Horus
+        printHorizBorder(stdout, c1, "═", "╗" ++ "\x1b[0m", w, 0);
+
+        const art1 = std.fmt.allocPrint(allocator, "{s}      .-====-.      {s}VPI SPY // WATCHFUL EYE. ZERO CUSTODY. ONE OPERATOR.{s}", .{ c2, c1, rst }) catch return;
+        defer allocator.free(art1);
+        printPaddedRow(stdout, art1, 74, w, c1, rst);
+
+        const art2 = std.fmt.allocPrint(allocator, "{s}   .-'  .--.  '-.   {s}Full-Viewport Pure Zig 0.13.0 Terminal Command Workstation{s}", .{ c1, c_dim, rst }) catch return;
+        defer allocator.free(art2);
+        printPaddedRow(stdout, art2, 75, w, c1, rst);
+
+        const art3 = std.fmt.allocPrint(allocator, "{s}  (    ( 𓂀 )    )  {s}Aberdeen Node (57.157N, -2.075W) | Signal: LC_VPI.48{s}", .{ c2, c2, rst }) catch return;
+        defer allocator.free(art3);
+        printPaddedRow(stdout, art3, 71, w, c1, rst);
+
+        const art4 = std.fmt.allocPrint(allocator, "{s}   '-.  '--'  .-'   {s}Zero Server Custody | Client-Side Forensics | Bitcoin .OTS{s}", .{ c1, c_dim, rst }) catch return;
+        defer allocator.free(art4);
+        printPaddedRow(stdout, art4, 73, w, c1, rst);
+
+        printHorizBorder(stdout, c1, "╦", "╣" ++ "\x1b[0m", w, split);
+
+        // Two-Column Workstation Modules
+        const h_left = std.fmt.allocPrint(allocator, "{s}RECON & FORENSICS (SINGLE-KEY){s}", .{ c3, rst }) catch return;
+        defer allocator.free(h_left);
+        const h_right = std.fmt.allocPrint(allocator, "{s}NOTARY, PAYMENTS & LIVE WATCHDOG{s}", .{ c3, rst }) catch return;
+        defer allocator.free(h_right);
+        printSplitRow(stdout, h_left, 30, h_right, 32, w, split, c1, rst);
+
+        printSplitRow(stdout, "[1] Smart Omni-Sweep (Domain/IP/@/AS/CVE)", 41, "[5] Stamp SHA-256 Digest -> Bitcoin .OTS", 40, w, split, c1, rst);
+        printSplitRow(stdout, "[2] Local File EXIF Scrubber & SHA-256", 38, "[6] Unicode Lightning QR & BTC Invoice", 38, w, split, c1, rst);
+        printSplitRow(stdout, "[3] Local .EML Phishing Header Audit", 36, "[7] Verify Bitcoin TXID (mempool.space)", 39, w, split, c1, rst);
+        printSplitRow(stdout, "[4] Batch Multi-Domain Audit File", 33, "[8] Mint Instant 24h Recon Trial API Key", 40, w, split, c1, rst);
+        printSplitRow(stdout, "[d] Run Instant Showcase Demo Sweep", 35, "[9] Continuous Live Domain Watchdog (20s)", 41, w, split, c1, rst);
+
+        printHorizBorder(stdout, c1, "╩", "╣" ++ "\x1b[0m", w, split);
+
+        // Live Session Telemetry Bar
+        const tel_colored = std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ c2, tel_str, rst }) catch return;
+        defer allocator.free(tel_colored);
+        printPaddedRow(stdout, tel_colored, tel_str.len, w, c1, rst);
+
+        printHorizBorder(stdout, c1, "═", "╣" ++ "\x1b[0m", w, 0);
+
+        // Bottom Controls Bar
+        const mode_tag = if (red_mode) "ON " else "OFF";
+        const foot = std.fmt.allocPrint(
+            allocator,
+            "{s}[r]{s} Red-Light Night Mode: {s}{s}{s}   |   {s}[s]{s} Stamp Last Dossier .OTS   |   {s}[q]{s} Exit Workstation",
+            .{ c3, rst, c1, mode_tag, rst, c3, rst, c3, rst },
         ) catch return;
+        defer allocator.free(foot);
+        printPaddedRow(stdout, foot, 82, w, c1, rst);
+
+        printHorizBorder(stdout, c1, "═", "╝" ++ "\x1b[0m", w, 0);
+
+        stdout.print("{s}Command Hotkey [1-9, d, s, r, q] > {s}", .{ c2, rst }) catch return;
 
         const key = readSingleKey();
         stdout.print("{c}\n", .{key}) catch {};
@@ -1523,6 +1644,15 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
         } else if (key == 'r' or key == 'R') {
             red_mode = !red_mode;
             continue;
+        } else if (key == 'd' or key == 'D') {
+            const demo_dom = "\x76\x70\x69\x68\x69\x76\x65\x2e\x63\x6f\x6d";
+            cliOmniSweep(allocator, demo_dom, red_mode);
+        } else if (key == 's' or key == 'S') {
+            if (has_last_tui_sha) {
+                cliStampOts(allocator, &last_tui_sha256);
+            } else {
+                stdout.print("{s}Run a sweep [1] or demo [d] first to generate a dossier SHA-256 digest.{s}\n", .{ c3, rst }) catch {};
+            }
         } else if (key == '1') {
             stdout.print("Enter Domain, IP, @Handle, AS13335, CVE, Email, or TXID: ", .{}) catch {};
             const inp = stdin.readUntilDelimiterOrEof(&line_buf, '\n') catch continue orelse continue;
