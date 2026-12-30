@@ -968,6 +968,12 @@ fn handleConnection(allocator: std.mem.Allocator, conn: net.Server.Connection) v
         handleAsnLookup(allocator, conn.stream, query);
     } else if (std.mem.eql(u8, path, "/api/recon/cve")) {
         handleCveLookup(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/recon/squat")) {
+        handleSquatRadar(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/b2b/mint-token")) {
+        handleMintToken(allocator, conn.stream, query);
+    } else if (std.mem.eql(u8, path, "/api/b2b/verify-token")) {
+        handleVerifyToken(allocator, conn.stream, query);
     } else if (std.mem.eql(u8, path, "/api/notary/ots")) {
         handleNotaryOts(allocator, conn.stream, query);
     } else if (std.mem.eql(u8, path, "/api/threats/feed")) {
@@ -1950,6 +1956,251 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
     }
 }
 
+fn getHmacSecret() []const u8 {
+    return std.posix.getenv("VPI_HMAC_SECRET") orelse "vpi-spy-sovereign-aberdeen-hmac-key-2026";
+}
+
+fn mintStatelessToken(allocator: std.mem.Allocator, tier: []const u8, days: i64) ![]u8 {
+    const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
+    const exp = std.time.timestamp() + (days * 86400);
+    const payload = try std.fmt.allocPrint(allocator, "vpi.{d}.{s}", .{ exp, tier });
+    defer allocator.free(payload);
+
+    var mac: [Hmac.mac_length]u8 = undefined;
+    Hmac.create(&mac, payload, getHmacSecret());
+    const sig_hex = std.fmt.bytesToHex(mac, .lower);
+    return std.fmt.allocPrint(allocator, "{s}.{s}", .{ payload, sig_hex });
+}
+
+fn verifyStatelessToken(allocator: std.mem.Allocator, token: []const u8) bool {
+    const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
+    var parts = std.mem.splitScalar(u8, token, '.');
+    const p_prefix = parts.next() orelse return false;
+    const p_exp = parts.next() orelse return false;
+    const p_tier = parts.next() orelse return false;
+    const p_sig = parts.next() orelse return false;
+    if (parts.next() != null) return false;
+    if (!std.mem.eql(u8, p_prefix, "vpi") or p_sig.len != 64) return false;
+
+    const exp_ts = std.fmt.parseInt(i64, p_exp, 10) catch return false;
+    if (exp_ts <= std.time.timestamp()) return false;
+
+    const payload = std.fmt.allocPrint(allocator, "vpi.{d}.{s}", .{ exp_ts, p_tier }) catch return false;
+    defer allocator.free(payload);
+
+    var mac: [Hmac.mac_length]u8 = undefined;
+    Hmac.create(&mac, payload, getHmacSecret());
+    const expected_hex = std.fmt.bytesToHex(mac, .lower);
+    return std.crypto.utils.timingSafeEql([64]u8, expected_hex, p_sig[0..64].*);
+}
+
+fn handleMintToken(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const tier_opt = getQueryParam(allocator, query, "tier") catch null;
+    const tier = if (tier_opt) |t| t else "pro";
+    defer if (tier_opt) |t| allocator.free(t);
+    if (!isSafeToken(tier) or tier.len > 16) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid tier\"}");
+        return;
+    }
+    const tok = mintStatelessToken(allocator, tier, 30) catch {
+        sendResponse(stream, "500 Internal Server Error", "application/json", "{\"error\":\"mint failed\"}");
+        return;
+    };
+    defer allocator.free(tok);
+    const body = std.fmt.allocPrint(allocator, "{{\"status\":\"minted\",\"custody\":\"zero-db-stateless\",\"tier\":\"{s}\",\"token\":\"{s}\"}}", .{ tier, tok }) catch return;
+    defer allocator.free(body);
+    sendResponse(stream, "200 OK", "application/json", body);
+}
+
+fn handleVerifyToken(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const tok_opt = getQueryParam(allocator, query, "token") catch null;
+    if (tok_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"valid\":false,\"error\":\"missing token\"}");
+        return;
+    }
+    const tok = tok_opt.?;
+    defer allocator.free(tok);
+    const valid = verifyStatelessToken(allocator, tok);
+    const body = std.fmt.allocPrint(allocator, "{{\"valid\":{},\"verification\":\"cpu-hmac-sha256\"}}", .{valid}) catch return;
+    defer allocator.free(body);
+    sendResponse(stream, "200 OK", "application/json", body);
+}
+
+fn buildSquatReportJson(allocator: std.mem.Allocator, domain: []const u8) ![]u8 {
+    const dot_idx = std.mem.indexOfScalar(u8, domain, '.') orelse return error.InvalidDomain;
+    const label = domain[0..dot_idx];
+    const tld = domain[dot_idx..];
+
+    var variants = std.ArrayList([]u8).init(allocator);
+    defer {
+        for (variants.items) |v| allocator.free(v);
+        variants.deinit();
+    }
+
+    const suffixes = [_][]const u8{ "-login", "-verify", "-secure", "-auth", "-support" };
+    for (suffixes) |sfx| {
+        try variants.append(try std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ label, sfx, tld }));
+    }
+    if (label.len > 4) {
+        try variants.append(try std.fmt.allocPrint(allocator, "{s}{s}", .{ label[0 .. label.len - 1], tld }));
+        try variants.append(try std.fmt.allocPrint(allocator, "{s}{c}{s}", .{ label, label[label.len - 1], tld }));
+    }
+    if (std.mem.indexOfScalar(u8, label, 'o')) |oi| {
+        var mod = try allocator.dupe(u8, label);
+        mod[oi] = '0';
+        try variants.append(try std.fmt.allocPrint(allocator, "{s}{s}", .{ mod, tld }));
+        allocator.free(mod);
+    }
+    if (std.mem.indexOfScalar(u8, label, 'i')) |ii| {
+        var mod = try allocator.dupe(u8, label);
+        mod[ii] = '1';
+        try variants.append(try std.fmt.allocPrint(allocator, "{s}{s}", .{ mod, tld }));
+        allocator.free(mod);
+    }
+    if (!std.mem.eql(u8, tld, ".co")) {
+        try variants.append(try std.fmt.allocPrint(allocator, "{s}.co", .{label}));
+    }
+
+    var out = std.ArrayList(u8).init(allocator);
+    const w = out.writer();
+    try std.fmt.format(w, "{{\"target\":\"{s}\",\"variants\":[", .{domain});
+
+    var active_hits: usize = 0;
+    for (variants.items, 0..) |cand, idx| {
+        if (idx > 0) try w.writeByte(',');
+        const a_url = try std.fmt.allocPrint(allocator, "https://{s}/resolve?name={s}&type=A", .{ HOST_DNS_GOOGLE, cand });
+        defer allocator.free(a_url);
+        const a_raw = runCmdCached(allocator, a_url, 600, &.{ "/usr/bin/curl", "-sS", "-m", "3", a_url });
+        defer allocator.free(a_raw);
+        const has_a = std.mem.indexOf(u8, a_raw, "\"Answer\":[") != null;
+
+        const mx_url = try std.fmt.allocPrint(allocator, "https://{s}/resolve?name={s}&type=MX", .{ HOST_DNS_GOOGLE, cand });
+        defer allocator.free(mx_url);
+        const mx_raw = runCmdCached(allocator, mx_url, 600, &.{ "/usr/bin/curl", "-sS", "-m", "3", mx_url });
+        defer allocator.free(mx_raw);
+        const has_mx = std.mem.indexOf(u8, mx_raw, "\"Answer\":[") != null;
+
+        if (has_a or has_mx) active_hits += 1;
+        const status = if (has_a and has_mx) "CRITICAL_STAGING" else if (has_a or has_mx) "ACTIVE_INFRA" else "UNREGISTERED";
+        try std.fmt.format(w, "{{\"domain\":\"{s}\",\"has_a\":{},\"has_mx\":{},\"status\":\"{s}\"}}", .{ cand, has_a, has_mx, status });
+    }
+    try std.fmt.format(w, "],\"active_lookalikes\":{d}}}", .{active_hits});
+    return out.toOwnedSlice();
+}
+
+fn handleSquatRadar(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
+    const dom_opt = getQueryParam(allocator, query, "domain") catch null;
+    if (dom_opt == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"missing domain\"}");
+        return;
+    }
+    const domain = dom_opt.?;
+    defer allocator.free(domain);
+    if (!isSafeToken(domain) or std.mem.indexOfScalar(u8, domain, '.') == null) {
+        sendResponse(stream, "400 Bad Request", "application/json", "{\"error\":\"invalid domain\"}");
+        return;
+    }
+    const json_rep = buildSquatReportJson(allocator, domain) catch {
+        sendResponse(stream, "500 Internal Server Error", "application/json", "{\"error\":\"squat scan failed\"}");
+        return;
+    };
+    defer allocator.free(json_rep);
+    sendResponse(stream, "200 OK", "application/json", json_rep);
+}
+
+fn cliSquatRadar(allocator: std.mem.Allocator, domain: []const u8) void {
+    const stdout = std.io.getStdOut().writer();
+    if (!isSafeToken(domain) or std.mem.indexOfScalar(u8, domain, '.') == null) {
+        stdout.print("Invalid domain for lookalike radar.\n", .{}) catch {};
+        return;
+    }
+    const rep = buildSquatReportJson(allocator, domain) catch return;
+    defer allocator.free(rep);
+    stdout.print("\n\x1b[36m[ARMED LOOKALIKE / TYPOSQUAT RADAR :: {s}]\x1b[0m\n{s}\n", .{ domain, rep }) catch {};
+}
+
+fn extractJsonStrField(line: []const u8, field_name: []const u8) ?[]const u8 {
+    var needle_buf: [64]u8 = undefined;
+    const needle = std.fmt.bufPrint(&needle_buf, "\"{s}\":\"", .{field_name}) catch return null;
+    const pos = std.mem.indexOf(u8, line, needle) orelse return null;
+    const start = pos + needle.len;
+    const end = std.mem.indexOfScalarPos(u8, line, start, '"') orelse return null;
+    return line[start..end];
+}
+
+fn extractJsonIdRaw(line: []const u8) []const u8 {
+    const needle = "\"id\":";
+    const pos = std.mem.indexOf(u8, line, needle) orelse return "1";
+    const start = pos + needle.len;
+    var end = start;
+    while (end < line.len and line[end] != ',' and line[end] != '}') : (end += 1) {}
+    return std.mem.trim(u8, line[start..end], " \r\t");
+}
+
+fn runMcpServer(allocator: std.mem.Allocator) void {
+    const stdout = std.io.getStdOut().writer();
+    const stdin = std.io.getStdIn().reader();
+    var buf: [16384]u8 = undefined;
+
+    while (stdin.readUntilDelimiterOrEof(&buf, '\n') catch null) |raw_line| {
+        const line = std.mem.trim(u8, raw_line, " \r\t");
+        if (line.len == 0) continue;
+
+        const id_raw = extractJsonIdRaw(line);
+        const method = extractJsonStrField(line, "method") orelse continue;
+
+        if (std.mem.eql(u8, method, "initialize")) {
+            stdout.print(
+                "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{{\"name\":\"vpi-spy\",\"version\":\"1.3.0\"}}}}}}\n",
+                .{id_raw},
+            ) catch {};
+        } else if (std.mem.eql(u8, method, "tools/list")) {
+            stdout.print(
+                "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{{\"tools\":[" ++
+                "{{\"name\":\"vpi_omni_sweep\",\"description\":\"Run 6-vector OSINT, TLS, SPF/DMARC, security headers, and .git exposure audit on a domain or IP\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{\"target\":{{\"type\":\"string\"}}}},\"required\":[\"target\"]}}}}," ++
+                "{{\"name\":\"vpi_squat_radar\",\"description\":\"Scan lookalike and typosquat domain permutations for active DNS A/MX staging\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{\"domain\":{{\"type\":\"string\"}}}},\"required\":[\"domain\"]}}}}," ++
+                "{{\"name\":\"vpi_stamp_ots\",\"description\":\"Zero-knowledge SHA-256 Bitcoin OpenTimestamps proof generator\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{\"sha256\":{{\"type\":\"string\"}}}},\"required\":[\"sha256\"]}}}}" ++
+                "]}}}}\n",
+                .{id_raw},
+            ) catch {};
+        } else if (std.mem.eql(u8, method, "tools/call")) {
+            const tool_name = extractJsonStrField(line, "name") orelse "";
+            if (std.mem.eql(u8, tool_name, "vpi_omni_sweep")) {
+                const tgt = extractJsonStrField(line, "target") orelse "example.com";
+                if (isSafeToken(tgt)) {
+                    const m = computeSweepMetrics(allocator, tgt);
+                    stdout.print(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{{\\\"target\\\":\\\"{s}\\\",\\\"posture_pct\\\":{d},\\\"tor_exit\\\":{},\\\"tls\\\":{},\\\"spf\\\":{},\\\"dmarc\\\":{},\\\"headers\\\":{d},\\\"git_exposed\\\":{}}}\"}}]}}}}\n",
+                        .{ id_raw, tgt, m.pts, m.is_tor, m.has_tls, m.has_spf, m.has_dmarc, m.hdr_score, m.git_exposed },
+                    ) catch {};
+                }
+            } else if (std.mem.eql(u8, tool_name, "vpi_squat_radar")) {
+                const dom = extractJsonStrField(line, "domain") orelse "example.com";
+                if (isSafeToken(dom)) {
+                    const rep = buildSquatReportJson(allocator, dom) catch "{}";
+                    defer if (rep.len > 2) allocator.free(rep);
+                    var esc = std.ArrayList(u8).init(allocator);
+                    defer esc.deinit();
+                    writeJsonEscaped(esc.writer(), rep) catch {};
+                    stdout.print(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":{s}}}]}}}}\n",
+                        .{ id_raw, esc.items },
+                    ) catch {};
+                }
+            } else if (std.mem.eql(u8, tool_name, "vpi_stamp_ots")) {
+                const sha = extractJsonStrField(line, "sha256") orelse "";
+                if (sha.len == 64 and isSafeToken(sha)) {
+                    cliStampOts(allocator, sha);
+                    stdout.print(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":\"Stamped {s} onto Bitcoin OpenTimestamps\"}}]}}}}\n",
+                        .{ id_raw, sha },
+                    ) catch {};
+                }
+            }
+        }
+    }
+}
+
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     defer _ = gpa.deinit();
@@ -1961,7 +2212,18 @@ pub fn main() !void {
 
     if (args.len >= 2) {
         const cmd = args[1];
-        if (std.mem.eql(u8, cmd, "--tui")) {
+        if (std.mem.eql(u8, cmd, "--mcp")) {
+            runMcpServer(allocator);
+            return;
+        } else if (std.mem.eql(u8, cmd, "--squat") and args.len >= 3) {
+            cliSquatRadar(allocator, args[2]);
+            return;
+        } else if (std.mem.eql(u8, cmd, "--mint-token")) {
+            const tok = try mintStatelessToken(allocator, "pro", 30);
+            defer allocator.free(tok);
+            std.io.getStdOut().writer().print("{s}\n", .{tok}) catch {};
+            return;
+        } else if (std.mem.eql(u8, cmd, "--tui")) {
             runInteractiveTui(allocator);
             return;
         } else if (std.mem.eql(u8, cmd, "--scan") and args.len >= 3) {
