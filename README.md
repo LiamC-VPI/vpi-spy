@@ -29,6 +29,9 @@ Open **[spy.vpihive.com](https://spy.vpihive.com)** in any desktop or mobile bro
 Launch the responsive `TIOCGWINSZ` full-screen terminal workstation over SSH or locally with single-keystroke POSIX raw navigation (`[1-9, d, s, r, q]`):
 
     ./zig-out/bin/vpi-spy --tui                 # Launch full-screen Eye of Horus Terminal UI
+    ./zig-out/bin/vpi-spy --squat vpihive.com   # Armed Lookalike & Typosquat DNS Radar
+    ./zig-out/bin/vpi-spy --mcp                 # Native Pure-Zig MCP JSON-RPC 2.0 AI Agent Server
+    ./zig-out/bin/vpi-spy --mint-token          # Mint zero-DB stateless HMAC-SHA256 API token
     ./zig-out/bin/vpi-spy --scan vpihive.com    # Run 6-vector sweep + save local JSON dossier
     ./zig-out/bin/vpi-spy --file photo.jpg      # Zero-upload EXIF/EOF check + Zig JPEG EXIF scrubber
     ./zig-out/bin/vpi-spy --batch targets.txt   # Audit a list of domains/IPs in a live table
