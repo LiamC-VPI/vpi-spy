@@ -151,6 +151,77 @@ fn handleHealth(allocator: std.mem.Allocator, stream: net.Stream) void {
     sendResponse(stream, "200 OK", "application/json", body);
 }
 
+const CacheEntry = struct {
+    key: [160]u8,
+    key_len: usize,
+    val: []u8,
+    expires_at: i64,
+};
+
+var ttl_cache: [32]CacheEntry = [_]CacheEntry{.{
+    .key = undefined,
+    .key_len = 0,
+    .val = &.{},
+    .expires_at = 0,
+}} ** 32;
+var ttl_next_slot: usize = 0;
+
+fn cacheGet(allocator: std.mem.Allocator, key: []const u8) ?[]u8 {
+    if (key.len == 0 or key.len > 160) return null;
+    const now = std.time.timestamp();
+    for (&ttl_cache) |*entry| {
+        if (entry.key_len == key.len and entry.expires_at > now and std.mem.eql(u8, entry.key[0..entry.key_len], key)) {
+            return allocator.dupe(u8, entry.val) catch null;
+        }
+    }
+    return null;
+}
+
+fn cachePut(key: []const u8, val: []const u8, ttl_secs: i64) void {
+    if (key.len == 0 or key.len > 160 or val.len == 0 or val.len > 512 * 1024) return;
+    const now = std.time.timestamp();
+    var target_slot: usize = ttl_next_slot;
+    for (&ttl_cache, 0..) |*entry, idx| {
+        if (entry.key_len == key.len and std.mem.eql(u8, entry.key[0..entry.key_len], key)) {
+            target_slot = idx;
+            break;
+        }
+    }
+    var slot = &ttl_cache[target_slot];
+    if (slot.val.len > 0) {
+        std.heap.page_allocator.free(slot.val);
+        slot.val = &.{};
+    }
+    const copy = std.heap.page_allocator.dupe(u8, val) catch return;
+    @memcpy(slot.key[0..key.len], key);
+    slot.key_len = key.len;
+    slot.val = copy;
+    slot.expires_at = now + ttl_secs;
+    if (target_slot == ttl_next_slot) {
+        ttl_next_slot = (ttl_next_slot + 1) % ttl_cache.len;
+    }
+}
+
+fn cacheActiveCount() usize {
+    const now = std.time.timestamp();
+    var cnt: usize = 0;
+    for (ttl_cache) |entry| {
+        if (entry.key_len > 0 and entry.expires_at > now) cnt += 1;
+    }
+    return cnt;
+}
+
+fn runCmdCached(allocator: std.mem.Allocator, cache_key: []const u8, ttl_secs: i64, argv: []const []const u8) []u8 {
+    if (cacheGet(allocator, cache_key)) |hit| {
+        return hit;
+    }
+    const fresh = runCmd(allocator, argv);
+    if (fresh.len > 0) {
+        cachePut(cache_key, fresh, ttl_secs);
+    }
+    return fresh;
+}
+
 fn handleReconIp(allocator: std.mem.Allocator, stream: net.Stream, query: []const u8) void {
     const target_opt = getQueryParam(allocator, query, "target") catch null;
     if (target_opt == null) {
@@ -916,13 +987,73 @@ var last_tui_sha256: [64]u8 = undefined;
 var has_last_tui_sha: bool = false;
 var last_tui_score: u8 = 0;
 
+const HistoryItem = struct {
+    target: [40]u8,
+    target_len: usize,
+    pts: u8,
+    delta: i16,
+    has_tls: bool,
+    hdr_score: u8,
+    sha_prefix: [16]u8,
+};
+
+var tui_history: [12]HistoryItem = undefined;
+var tui_history_count: usize = 0;
+
+fn recordTuiHistory(target: []const u8, pts: u8, has_tls: bool, hdr_score: u8, sha_hex: []const u8) void {
+    var prev_pts: ?u8 = null;
+    var i: usize = 0;
+    while (i < tui_history_count) : (i += 1) {
+        const item = tui_history[i];
+        if (item.target_len == @min(target.len, 40) and std.mem.eql(u8, item.target[0..item.target_len], target[0..item.target_len])) {
+            prev_pts = item.pts;
+            break;
+        }
+    }
+    const delta: i16 = if (prev_pts) |p| (@as(i16, pts) - @as(i16, p)) else 0;
+
+    var shift: usize = @min(tui_history_count, tui_history.len - 1);
+    while (shift > 0) : (shift -= 1) {
+        tui_history[shift] = tui_history[shift - 1];
+    }
+
+    var rec: HistoryItem = undefined;
+    rec.target_len = @min(target.len, 40);
+    @memcpy(rec.target[0..rec.target_len], target[0..rec.target_len]);
+    rec.pts = pts;
+    rec.delta = delta;
+    rec.has_tls = has_tls;
+    rec.hdr_score = hdr_score;
+    const slen = @min(sha_hex.len, 16);
+    @memcpy(rec.sha_prefix[0..slen], sha_hex[0..slen]);
+    tui_history[0] = rec;
+    if (tui_history_count < tui_history.len) tui_history_count += 1;
+}
+
+const TermDims = struct {
+    cols: usize,
+    rows: usize,
+};
+
+fn getTermDims() TermDims {
+    var ws: std.posix.winsize = .{ .ws_row = 36, .ws_col = 110, .ws_xpixel = 0, .ws_ypixel = 0 };
+    const rc = std.posix.system.ioctl(std.posix.STDOUT_FILENO, std.posix.T.IOCGWINSZ, @intFromPtr(&ws));
+    if (rc == 0 and ws.ws_col >= 76) {
+        return .{
+            .cols = @min(@as(usize, ws.ws_col) - 2, 160),
+            .rows = if (ws.ws_row >= 20) @as(usize, ws.ws_row) else 24,
+        };
+    }
+    return .{ .cols = 108, .rows = 36 };
+}
+
 fn getTermWidth() usize {
     var ws: std.posix.winsize = .{ .ws_row = 24, .ws_col = 110, .ws_xpixel = 0, .ws_ypixel = 0 };
     const rc = std.posix.system.ioctl(std.posix.STDOUT_FILENO, std.posix.T.IOCGWINSZ, @intFromPtr(&ws));
     if (rc == 0 and ws.ws_col >= 76) {
         return @min(@as(usize, ws.ws_col) - 2, 160);
     }
-    return 108;
+    return getTermDims().cols;
 }
 
 fn printHorizBorder(writer: anytype, left: []const u8, mid: []const u8, right: []const u8, total_w: usize, split_at: usize) void {
@@ -1026,12 +1157,12 @@ const SweepMetrics = struct {
 fn computeSweepMetrics(allocator: std.mem.Allocator, target: []const u8) SweepMetrics {
     const ip_url = std.fmt.allocPrint(allocator, "http://{s}/json/{s}?fields=status,country,city,isp,as,query", .{ HOST_IP_API, target }) catch return .{ .pts = 0, .is_tor = false, .has_tls = false, .has_spf = false, .has_dmarc = false, .hdr_score = 0, .git_exposed = false };
     defer allocator.free(ip_url);
-    const geo = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "4", ip_url });
+    const geo = runCmdCached(allocator, ip_url, 600, &.{ "/usr/bin/curl", "-sS", "-m", "4", ip_url });
     defer allocator.free(geo);
 
     const tor_url = std.fmt.allocPrint(allocator, "https://{s}/torbulkexitlist", .{HOST_TOR}) catch return .{ .pts = 0, .is_tor = false, .has_tls = false, .has_spf = false, .has_dmarc = false, .hdr_score = 0, .git_exposed = false };
     defer allocator.free(tor_url);
-    const tor_list = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "4", tor_url });
+    const tor_list = runCmdCached(allocator, "tor_bulk_exit_list", 900, &.{ "/usr/bin/curl", "-sS", "-m", "4", tor_url });
     defer allocator.free(tor_list);
     var is_tor = false;
     var t_lines = std.mem.splitScalar(u8, tor_list, '\n');
@@ -1163,7 +1294,7 @@ fn cliOmniSweep(allocator: std.mem.Allocator, raw_inp: []const u8, red_mode: boo
 
     const ip_url = std.fmt.allocPrint(allocator, "http://{s}/json/{s}?fields=status,country,city,isp,as,query", .{ HOST_IP_API, target }) catch return;
     defer allocator.free(ip_url);
-    const geo = runCmd(allocator, &.{ "/usr/bin/curl", "-sS", "-m", "4", ip_url });
+    const geo = runCmdCached(allocator, ip_url, 600, &.{ "/usr/bin/curl", "-sS", "-m", "4", ip_url });
     defer allocator.free(geo);
 
     const filled: usize = @as(usize, m.pts) / 10;
@@ -1553,7 +1684,8 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
     var line_buf: [512]u8 = undefined;
 
     while (true) {
-        const w = getTermWidth();
+        const dims = getTermDims();
+        const w = dims.cols;
         const split = w / 2;
         const c1 = if (red_mode) "\x1b[31m" else "\x1b[32m";
         const c2 = if (red_mode) "\x1b[91m" else "\x1b[36m";
@@ -1562,23 +1694,22 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
         const rst = "\x1b[0m";
 
         const ts = std.time.timestamp();
-        var telemetry_buf: [160]u8 = undefined;
+        var telemetry_buf: [180]u8 = undefined;
         const tel_str = if (has_last_tui_sha)
             std.fmt.bufPrint(
                 &telemetry_buf,
-                "LAST SCAN: {s} ({d}%)  |  DOSSIER SHA-256: {s}...  |  PRESS [s] TO STAMP .OTS",
-                .{ last_tui_target[0..last_tui_target_len], last_tui_score, last_tui_sha256[0..16] },
+                "LAST SCAN: {s} ({d}%)  |  DOSSIER SHA-256: {s}...  |  RAM CACHE: {d}/32 SLOTS",
+                .{ last_tui_target[0..last_tui_target_len], last_tui_score, last_tui_sha256[0..16], cacheActiveCount() },
             ) catch "READY"
         else
             std.fmt.bufPrint(
                 &telemetry_buf,
-                "UTC EPOCH: {d}  |  LOCAL DAEMON: 127.0.0.1:8250  |  PRESS [d] FOR INSTANT LIVE DEMO",
-                .{ts},
+                "UTC EPOCH: {d}  |  DAEMON: 127.0.0.1:8250  |  RAM CACHE: {d}/32 SLOTS  |  [d] DEMO",
+                .{ ts, cacheActiveCount() },
             ) catch "READY";
 
         stdout.print("\x1b[2J\x1b[H", .{}) catch return;
 
-        // Top Header + Block-Art Eye of Horus
         printHorizBorder(stdout, c1, "═", "╗" ++ "\x1b[0m", w, 0);
 
         const art1 = std.fmt.allocPrint(allocator, "{s}      .-====-.      {s}VPI SPY // WATCHFUL EYE. ZERO CUSTODY. ONE OPERATOR.{s}", .{ c2, c1, rst }) catch return;
@@ -1593,13 +1724,12 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
         defer allocator.free(art3);
         printPaddedRow(stdout, art3, 71, w, c1, rst);
 
-        const art4 = std.fmt.allocPrint(allocator, "{s}   '-.  '--'  .-'   {s}Zero Server Custody | Client-Side Forensics | Bitcoin .OTS{s}", .{ c1, c_dim, rst }) catch return;
+        const art4 = std.fmt.allocPrint(allocator, "{s}   '-.  '--'  .-'   {s}In-Memory 15m TTL Cache | Zero Custody | Bitcoin .OTS{s}", .{ c1, c_dim, rst }) catch return;
         defer allocator.free(art4);
         printPaddedRow(stdout, art4, 73, w, c1, rst);
 
         printHorizBorder(stdout, c1, "╦", "╣" ++ "\x1b[0m", w, split);
 
-        // Two-Column Workstation Modules
         const h_left = std.fmt.allocPrint(allocator, "{s}RECON & FORENSICS (SINGLE-KEY){s}", .{ c3, rst }) catch return;
         defer allocator.free(h_left);
         const h_right = std.fmt.allocPrint(allocator, "{s}NOTARY, PAYMENTS & LIVE WATCHDOG{s}", .{ c3, rst }) catch return;
@@ -1614,26 +1744,73 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
 
         printHorizBorder(stdout, c1, "╩", "╣" ++ "\x1b[0m", w, split);
 
-        // Live Session Telemetry Bar
         const tel_colored = std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ c2, tel_str, rst }) catch return;
         defer allocator.free(tel_colored);
         printPaddedRow(stdout, tel_colored, tel_str.len, w, c1, rst);
 
+        if (dims.rows >= 22) {
+            printHorizBorder(stdout, c1, "═", "╣" ++ "\x1b[0m", w, 0);
+            const hist_hdr = std.fmt.allocPrint(
+                allocator,
+                "{s}SESSION RECON HISTORY & DIFF LOG ({d}/12)   |   TARGET                    POSTURE   DELTA    TLS      HEADERS   DOSSIER SHA-256{s}",
+                .{ c3, tui_history_count, rst },
+            ) catch return;
+            defer allocator.free(hist_hdr);
+            printPaddedRow(stdout, hist_hdr, 118, w, c1, rst);
+
+            const max_rows_avail = if (dims.rows > 21) @min(dims.rows - 21, 8) else 2;
+            if (tui_history_count == 0) {
+                const empty_msg = std.fmt.allocPrint(allocator, "{s}No scans recorded in this session yet. Press [d] for instant demo or [1] to sweep any target.{s}", .{ c_dim, rst }) catch return;
+                defer allocator.free(empty_msg);
+                printPaddedRow(stdout, empty_msg, 93, w, c1, rst);
+            } else {
+                var r_idx: usize = 0;
+                const show_n = @min(tui_history_count, max_rows_avail);
+                while (r_idx < show_n) : (r_idx += 1) {
+                    const it = tui_history[r_idx];
+                    var row_buf: [180]u8 = undefined;
+                    var delta_buf: [12]u8 = undefined;
+                    const delta_str = if (it.delta > 0)
+                        (std.fmt.bufPrint(&delta_buf, "+{d}%", .{it.delta}) catch "0%")
+                    else if (it.delta < 0)
+                        (std.fmt.bufPrint(&delta_buf, "{d}%", .{it.delta}) catch "0%")
+                    else
+                        "NEW";
+
+                    const plain_line = std.fmt.bufPrint(
+                        &row_buf,
+                        "#{d:<2}                                        {s:<24}  {d:>3}%      {s:<6}   {s:<6}   {d}/6       {s}...",
+                        .{
+                            r_idx + 1,
+                            it.target[0..@min(it.target_len, 24)],
+                            it.pts,
+                            delta_str,
+                            if (it.has_tls) "ACTIVE" else "NONE",
+                            it.hdr_score,
+                            it.sha_prefix[0..16],
+                        },
+                    ) catch continue;
+                    const col_line = std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ c2, plain_line, rst }) catch continue;
+                    defer allocator.free(col_line);
+                    printPaddedRow(stdout, col_line, plain_line.len, w, c1, rst);
+                }
+            }
+        }
+
         printHorizBorder(stdout, c1, "═", "╣" ++ "\x1b[0m", w, 0);
 
-        // Bottom Controls Bar
         const mode_tag = if (red_mode) "ON " else "OFF";
         const foot = std.fmt.allocPrint(
             allocator,
-            "{s}[r]{s} Red-Light Night Mode: {s}{s}{s}   |   {s}[s]{s} Stamp Last Dossier .OTS   |   {s}[q]{s} Exit Workstation",
-            .{ c3, rst, c1, mode_tag, rst, c3, rst, c3, rst },
+            "{s}[r]{s} Red-Light: {s}{s}{s}  |  {s}[s]{s} Stamp Last .OTS  |  {s}[c]{s} Clear History  |  {s}[q]{s} Exit Workstation",
+            .{ c3, rst, c1, mode_tag, rst, c3, rst, c3, rst, c3, rst },
         ) catch return;
         defer allocator.free(foot);
-        printPaddedRow(stdout, foot, 82, w, c1, rst);
+        printPaddedRow(stdout, foot, 91, w, c1, rst);
 
         printHorizBorder(stdout, c1, "═", "╝" ++ "\x1b[0m", w, 0);
 
-        stdout.print("{s}Command Hotkey [1-9, d, s, r, q] > {s}", .{ c2, rst }) catch return;
+        stdout.print("{s}Command Hotkey [1-9, d, s, c, r, q] > {s}", .{ c2, rst }) catch return;
 
         const key = readSingleKey();
         stdout.print("{c}\n", .{key}) catch {};
@@ -1643,6 +1820,10 @@ fn runInteractiveTui(allocator: std.mem.Allocator) void {
             return;
         } else if (key == 'r' or key == 'R') {
             red_mode = !red_mode;
+            continue;
+        } else if (key == 'c' or key == 'C') {
+            tui_history_count = 0;
+            has_last_tui_sha = false;
             continue;
         } else if (key == 'd' or key == 'D') {
             const demo_dom = "\x76\x70\x69\x68\x69\x76\x65\x2e\x63\x6f\x6d";
